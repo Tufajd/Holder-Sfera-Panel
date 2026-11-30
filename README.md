@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/banner.png" alt="Sfera — Holder Panel" width="720">
+
 # Holder Sfera
 
 **Локальная веб-панель для управления парком аккаунтов Telegram.**
