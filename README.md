@@ -6,14 +6,14 @@
 Один SQLite-файл, один процесс, никакой внешней телеметрии. Работает на телефоне (Termux), мини-ПК или сервере.
 
 <p>
-  <img alt="Python" src="https://img.shields.io/badge/python-3.12-3776AB?style=flat-square&logo=python&logoColor=white">
-  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi&logoColor=white">
-  <img alt="Telethon" src="https://img.shields.io/badge/Telethon-1.45-2CA5E0?style=flat-square&logo=telegram&logoColor=white">
-  <img alt="SQLite" src="https://img.shields.io/badge/SQLite-encrypted-003B57?style=flat-square&logo=sqlite&logoColor=white">
-  <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat-square">
-  <img alt="Status" src="https://img.shields.io/badge/status-1.0--beta-orange?style=flat-square">
-  <img alt="Platform" src="https://img.shields.io/badge/platform-Termux%20%7C%20Linux%20%7C%20Windows%20%7C%20macOS-lightgrey?style=flat-square">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white">
+  <a href="https://www.python.org/"><img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-3776AB?style=flat-square&logo=python&logoColor=white"></a>
+  <a href="https://fastapi.tiangolo.com/"><img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi&logoColor=white"></a>
+  <a href="https://docs.telethon.dev/"><img alt="Telethon" src="https://img.shields.io/badge/Telethon-1.45-2CA5E0?style=flat-square&logo=telegram&logoColor=white"></a>
+  <a href="https://www.sqlite.org/"><img alt="SQLite" src="https://img.shields.io/badge/SQLite-encrypted-003B57?style=flat-square&logo=sqlite&logoColor=white"></a>
+  <a href="LICENSE"><img alt="AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat-square"></a>
+  <a href="https://github.com/Tufajd/holder/releases"><img alt="1.0-beta" src="https://img.shields.io/badge/status-1.0--beta-orange?style=flat-square"></a>
+  <a href="#bystryy-start"><img alt="Platform" src="https://img.shields.io/badge/platform-Termux%20%7C%20Linux%20%7C%20Windows%20%7C%20macOS-lightgrey?style=flat-square"></a>
+  <a href="tests/"><img alt="pytest" src="https://img.shields.io/badge/tests-pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white"></a>
 </p>
 
 </div>
@@ -22,18 +22,19 @@
 
 ## Содержание
 
-1. [Возможности](#возможности)
-2. [Как это работает](#как-это-работает)
-3. [Быстрый старт](#быстрый-старт)
-4. [Доступ к панели](#доступ-к-панели)
-5. [Переменные окружения](#переменные-окружения)
-6. [Структура проекта](#структура-проекта)
-7. [Разработка и тесты](#разработка-и-тесты)
-8. [Безопасность](#безопасность)
-9. [Лицензия](#лицензия)
+1. [Возможности](#vozmozhnosti)
+2. [Как это работает](#kak-eto-rabotaet)
+3. [Быстрый старт](#bystryy-start)
+4. [Доступ к панели](#dostup-k-paneli)
+5. [Переменные окружения](#peremennye-okruzheniya)
+6. [Структура проекта](#struktura-proekta)
+7. [Разработка и тесты](#razrabotka-i-testy)
+8. [Безопасность](#bezopasnost)
+9. [Лицензия](#licenziya)
 
 ---
 
+<a id="vozmozhnosti"></a>
 ## Возможности
 
 | Раздел | Что умеет |
@@ -53,6 +54,7 @@
 
 ---
 
+<a id="kak-eto-rabotaet"></a>
 ## Как это работает
 
 ```
@@ -71,6 +73,7 @@
 
 ---
 
+<a id="bystryy-start"></a>
 ## Быстрый старт
 
 ```bash
@@ -87,6 +90,7 @@ python3 main.py
 
 ---
 
+<a id="dostup-k-paneli"></a>
 ## Доступ к панели
 
 Режим задаётся `ACCESS_MODE`. По умолчанию панель открыта **только с этого устройства**.
@@ -101,6 +105,7 @@ python3 main.py
 
 ---
 
+<a id="peremennye-okruzheniya"></a>
 ## Переменные окружения
 
 Все настройки — в `.env` (шаблон — [`.env.example`](.env.example)). После изменения перезапустите панель.
@@ -135,6 +140,7 @@ python3 main.py
 
 ---
 
+<a id="struktura-proekta"></a>
 ## Структура проекта
 
 | Путь | Что |
@@ -153,6 +159,7 @@ python3 main.py
 
 ---
 
+<a id="razrabotka-i-testy"></a>
 ## Разработка и тесты
 
 ```bash
@@ -166,6 +173,7 @@ pytest -q           # тесты
 
 ---
 
+<a id="bezopasnost"></a>
 ## Безопасность
 
 - Сессии шифруются AES-GCM; ключ выводится из `HOLDER_PASSWORD` — **без него данные не восстановить**.
@@ -175,6 +183,7 @@ pytest -q           # тесты
 
 ---
 
+<a id="licenziya"></a>
 ## Лицензия
 
 Проект распространяется по **GNU Affero General Public License v3.0** ([`LICENSE`](LICENSE)).
