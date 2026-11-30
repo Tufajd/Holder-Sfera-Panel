@@ -9,9 +9,12 @@
 - `WebView` грузит `http://127.0.0.1:4433` (порт задан константой `BACKEND_URL` в
   `android/src/com/tufajd/holdersfera/MainActivity.java`).
 - Если бэкенд не отвечает — экран «Панель не запущена» с кнопками **Обновить** и **Запустить**.
-- **Запустить** шлёт `com.termux.RUN_COMMAND` в Termux:API (best-effort). Работает, только если
-  установлен Termux:API, включён `allow-external-apps`, а скрипт виден по пути
-  `/root/Holder/scripts/run-panel.sh`. Иначе — запустите панель вручную (см. ниже).
+- **Запустить** шлёт `com.termux.RUN_COMMAND` в Termux:API (best-effort): запускает
+  `scripts/run-panel.sh` через `$PREFIX/bin/bash` Termux'а. Работает, только если установлен
+  Termux:API, выдано разрешение `com.termux.permission.RUN_COMMAND`, включён `allow-external-apps`,
+  а скрипт виден Termux'у по пути `/root/Holder/scripts/run-panel.sh`. Если Termux видит проект
+  по другому пути — поправьте `PROJECT_DIR`/`RUN_SCRIPT` в `MainActivity.java` и пересоберите.
+  При любой ошибке показывается подсказка «запустите вручную».
 - Кнопка «Назад» ходит по истории WebView, на корне закрывает приложение.
 
 ## Собрать APK

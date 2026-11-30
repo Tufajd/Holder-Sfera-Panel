@@ -25,11 +25,16 @@ public class MainActivity extends Activity {
     private static final String TERMUX_ACTION = "com.termux.RUN_COMMAND";
     private static final String TERMUX_SERVICE = "com.termux.app.RunCommandService";
     private static final String EXTRA_PATH = "com.termux.RUN_COMMAND_PATH";
+    private static final String EXTRA_ARGUMENTS = "com.termux.RUN_COMMAND_ARGUMENTS";
+    private static final String EXTRA_WORKDIR = "com.termux.RUN_COMMAND_WORKDIR";
     private static final String EXTRA_BACKGROUND = "com.termux.RUN_COMMAND_BACKGROUND";
+    private static final String TERMUX_BASH = "/data/data/com.termux/files/usr/bin/bash";
+    private static final String PROJECT_DIR = "/root/Holder";
     private static final String RUN_SCRIPT = "/root/Holder/scripts/run-panel.sh";
 
     private WebView webView;
     private LinearLayout status;
+    private boolean errored;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -44,13 +49,21 @@ public class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         webView.setWebViewClient(new WebViewClient() {
             @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                errored = false;
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
-                status.setVisibility(View.GONE);
+                if (!errored) {
+                    status.setVisibility(View.GONE);
+                }
             }
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) {
+                    errored = true;
                     status.setVisibility(View.VISIBLE);
                 }
             }
@@ -83,6 +96,7 @@ public class MainActivity extends Activity {
         Button refresh = new Button(this);
         refresh.setText(R.string.btn_refresh);
         refresh.setOnClickListener(v -> {
+            errored = false;
             status.setVisibility(View.GONE);
             webView.reload();
         });
@@ -99,10 +113,15 @@ public class MainActivity extends Activity {
     private void startBackend() {
         Intent intent = new Intent(TERMUX_ACTION);
         intent.setClassName("com.termux", TERMUX_SERVICE);
-        intent.putExtra(EXTRA_PATH, RUN_SCRIPT);
+        intent.putExtra(EXTRA_PATH, TERMUX_BASH);
+        intent.putExtra(EXTRA_ARGUMENTS, new String[]{RUN_SCRIPT});
+        intent.putExtra(EXTRA_WORKDIR, PROJECT_DIR);
         intent.putExtra(EXTRA_BACKGROUND, true);
         try {
-            startService(intent);
+            if (getPackageManager().resolveService(intent, 0) == null || startService(intent) == null) {
+                Toast.makeText(this, R.string.start_manual, Toast.LENGTH_LONG).show();
+                return;
+            }
             Toast.makeText(this, R.string.start_sent, Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Toast.makeText(this, R.string.start_manual, Toast.LENGTH_LONG).show();
