@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/banner.png" alt="Sfera — Holder Panel" width="720">
+
 # Holder Sfera
 
 **Локальная веб-панель для управления парком аккаунтов Telegram.**
@@ -102,6 +104,9 @@ python3 main.py
 
 Токен входа создаётся заново при каждом запуске и печатается в консоли. Постоянный токен —
 через `HOLDER_TOKEN_MODE=fixed` и `HOLDER_TOKEN=...` (при `external` — не короче 20 символов).
+
+Нужна иконка на домашнем экране вместо вкладки браузера? См. [`docs/ANDROID.md`](docs/ANDROID.md) —
+сборка и установка APK «Holder Sfera».
 
 ---
 

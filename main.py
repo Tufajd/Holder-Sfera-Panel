@@ -47,6 +47,9 @@ def _check_port_available(host: str, port: int) -> None:
         host, port, type=socket.SOCK_STREAM
     ):
         probe = socket.socket(family, socktype, proto)
+        # Разрешаем bind поверх TIME_WAIT от прошлого экземпляра, иначе
+        # перезапуск в течение ~60 с ложно падает с «Address already in use».
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             probe.bind(sockaddr)
             return

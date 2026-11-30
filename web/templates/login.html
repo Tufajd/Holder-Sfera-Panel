@@ -13,6 +13,7 @@
 </head>
 <body class="login-body" data-layout="login">
 <main class="login">
+  <img class="login-brand" src="/static/logo.png?v={{ asset_v('logo.png') }}" alt="">
   <h1>Holder Sfera</h1>
   <p class="muted">Локальная панель. Введите токен из <code>.env</code>.</p>
   {% if error %}<p class="error">{{ error }}</p>{% endif %}
