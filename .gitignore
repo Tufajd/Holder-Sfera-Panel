@@ -39,3 +39,8 @@ android/build/
 android/gen/
 *.apk
 *.keystore
+
+# android-chaquopy (Gradle)
+android-chaquopy/.gradle/
+android-chaquopy/local.properties
+android-chaquopy/**/build/

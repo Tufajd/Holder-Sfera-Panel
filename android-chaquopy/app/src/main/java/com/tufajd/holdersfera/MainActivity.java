@@ -1,24 +1,477 @@
 package com.tufajd.holdersfera;
 
 import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.CookieManager;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
-import com.chaquo.python.PyObject;
 import com.chaquo.python.Python;
 import com.chaquo.python.android.AndroidPlatform;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.ByteArrayOutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
 public class MainActivity extends Activity {
+
+    private static final String TAG = "HolderSfera";
+    private static final String BACKEND_URL = "http://127.0.0.1:4433";
+    private static final String DATA_ROOT = "/sdcard/holder";
+    private static final int FILE_CHOOSER_REQ = 1001;
+    private static final int STORAGE_REQ = 2001;
+
+    private WebView webView;
+    private LinearLayout status;
+    private TextView statusText;
+    private Button statusButton;
+    private boolean errored;
+    private boolean started;
+    private boolean starting;
+    private boolean awaitingPermission;
+    private ValueCallback<Uri[]> filePathCallback;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (!Python.isStarted()) {
-            Python.start(new AndroidPlatform(this));
+        CookieManager.getInstance().setAcceptCookie(true);
+        buildUi();
+        if (hasStorageAccess()) {
+            startServerAndLoad();
+        } else {
+            showStoragePermission();
         }
-        Python py = Python.getInstance();
-        PyObject result = py.getModule("spike").callAttr("run");
-        TextView view = new TextView(this);
-        view.setText(result.toString());
-        setContentView(view);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (!started && hasStorageAccess()) {
+            startServerAndLoad();
+        }
+    }
+
+    private void buildUi() {
+        FrameLayout root = new FrameLayout(this);
+
+        webView = new WebView(this);
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                errored = false;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (!errored) {
+                    hideStatus();
+                }
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request.isForMainFrame()) {
+                    errored = true;
+                }
+            }
+        });
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                             FileChooserParams params) {
+                if (filePathCallback != null) {
+                    filePathCallback.onReceiveValue(null);
+                }
+                filePathCallback = callback;
+                try {
+                    Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType("*/*");
+                    if (params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    }
+                    startActivityForResult(intent, FILE_CHOOSER_REQ);
+                    return true;
+                } catch (Exception e) {
+                    filePathCallback = null;
+                    return false;
+                }
+            }
+        });
+        webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) ->
+                downloadFile(url, userAgent, contentDisposition, mimeType));
+
+        root.addView(webView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        status = buildStatus();
+        root.addView(status, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        setContentView(root);
+    }
+
+    private LinearLayout buildStatus() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setBackgroundColor(Color.WHITE);
+        box.setPadding(64, 64, 64, 64);
+
+        statusText = new TextView(this);
+        statusText.setTextColor(Color.DKGRAY);
+        statusText.setTextSize(18f);
+        statusText.setGravity(Gravity.CENTER);
+        box.addView(statusText);
+
+        statusButton = new Button(this);
+        statusButton.setVisibility(View.GONE);
+        box.addView(statusButton);
+
+        return box;
+    }
+
+    private void showStatus(String text, String buttonLabel, Runnable action) {
+        runOnUiThread(() -> {
+            statusText.setText(text);
+            if (buttonLabel == null) {
+                statusButton.setVisibility(View.GONE);
+            } else {
+                statusButton.setText(buttonLabel);
+                statusButton.setVisibility(View.VISIBLE);
+                statusButton.setOnClickListener(v -> action.run());
+            }
+            status.setVisibility(View.VISIBLE);
+        });
+    }
+
+    private void hideStatus() {
+        runOnUiThread(() -> status.setVisibility(View.GONE));
+    }
+
+    private void showStoragePermission() {
+        awaitingPermission = true;
+        showStatus("Нужен доступ к памяти, чтобы читать /sdcard/holder.\nВыдайте «Доступ ко всем файлам» и вернитесь.",
+                "Разрешить доступ", this::requestStorageAccess);
+    }
+
+    private void requestStorageAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                Intent intent = new Intent(
+                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName()));
+                startActivityForResult(intent, STORAGE_REQ);
+            } catch (Exception e) {
+                try {
+                    startActivityForResult(new Intent(
+                            Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), STORAGE_REQ);
+                } catch (Exception ignored) {
+                    Toast.makeText(this, "Откройте настройки вручную: Доступ ко всем файлам",
+                            Toast.LENGTH_LONG).show();
+                }
+            }
+        } else {
+            requestPermissions(new String[]{
+                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, STORAGE_REQ);
+        }
+    }
+
+    private boolean hasStorageAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return Environment.isExternalStorageManager();
+        }
+        return checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void startServerAndLoad() {
+        if (started || starting) {
+            return;
+        }
+        starting = true;
+        showStatus("Запуск Holder Sfera…", null, null);
+        new Thread(() -> {
+            try {
+                File appDir = extractBackend();
+                File dataRoot = new File(DATA_ROOT);
+                if (!dataRoot.exists() && !dataRoot.mkdirs()) {
+                    throw new IOException("не удалось создать " + DATA_ROOT);
+                }
+                if (!Python.isStarted()) {
+                    Python.start(new AndroidPlatform(getApplicationContext()));
+                }
+                Python py = Python.getInstance();
+                py.getModule("bootstrap").callAttr(
+                        "start",
+                        appDir.getAbsolutePath(),
+                        dataRoot.getAbsolutePath(),
+                        getFilesDir().getAbsolutePath());
+                boolean up = waitForServer(90000);
+                if (up) {
+                    started = true;
+                    runOnUiThread(() -> {
+                        status.setVisibility(View.GONE);
+                        webView.loadUrl(BACKEND_URL);
+                    });
+                } else {
+                    starting = false;
+                    showStatus("Сервер не ответил за 90 секунд.\nПроверьте /sdcard/holder/.env и логи (logcat: HolderSfera/python).",
+                            "Повторить", this::startServerAndLoad);
+                }
+            } catch (Throwable t) {
+                starting = false;
+                Log.e(TAG, "start failed", t);
+                showStatus("Ошибка запуска: " + t.getMessage(), "Повторить", this::startServerAndLoad);
+            }
+        }, "holder-start").start();
+    }
+
+    private boolean waitForServer(int timeoutMs) {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(BACKEND_URL + "/").openConnection();
+                conn.setConnectTimeout(1000);
+                conn.setReadTimeout(1000);
+                conn.setInstanceFollowRedirects(false);
+                if (conn.getResponseCode() > 0) {
+                    return true;
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
+            }
+            try {
+                Thread.sleep(300);
+            } catch (InterruptedException e) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private File extractBackend() throws IOException {
+        File target = new File(getFilesDir(), "holder-app");
+        int version = 0;
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+        } catch (Exception ignored) {
+        }
+        File marker = new File(target, ".version");
+        if (marker.exists()) {
+            String have = readFile(marker).trim();
+            if (String.valueOf(version).equals(have)) {
+                return target;
+            }
+        }
+        deleteRecursive(target);
+        target.mkdirs();
+        copyAssetDir("holder-app", target);
+        try (OutputStream out = new FileOutputStream(marker)) {
+            out.write(String.valueOf(version).getBytes(StandardCharsets.UTF_8));
+        }
+        return target;
+    }
+
+    private void copyAssetDir(String assetPath, File out) throws IOException {
+        String[] children = getAssets().list(assetPath);
+        if (children == null) {
+            return;
+        }
+        if (children.length == 0) {
+            File parent = out.getParentFile();
+            if (parent != null) {
+                parent.mkdirs();
+            }
+            try (InputStream in = getAssets().open(assetPath);
+                 OutputStream os = new FileOutputStream(out)) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    os.write(buf, 0, n);
+                }
+            }
+            return;
+        }
+        out.mkdirs();
+        for (String child : children) {
+            copyAssetDir(assetPath + "/" + child, new File(out, child));
+        }
+    }
+
+    private static String readFile(File file) {
+        try (InputStream in = new java.io.FileInputStream(file);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static void deleteRecursive(File file) {
+        if (file.isDirectory()) {
+            File[] kids = file.listFiles();
+            if (kids != null) {
+                for (File kid : kids) {
+                    deleteRecursive(kid);
+                }
+            }
+        }
+        file.delete();
+    }
+
+    private void downloadFile(String url, String userAgent, String contentDisposition, String mimeType) {
+        try {
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+            String cookie = CookieManager.getInstance().getCookie(url);
+            if (cookie != null) {
+                request.addRequestHeader("Cookie", cookie);
+            }
+            if (userAgent != null) {
+                request.addRequestHeader("User-Agent", userAgent);
+            }
+            if (mimeType != null && !mimeType.isEmpty()) {
+                request.setMimeType(mimeType);
+            }
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
+                    fileName(url, contentDisposition));
+            DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            manager.enqueue(request);
+            Toast.makeText(this, "Загрузка началась", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (Exception ignored) {
+                Toast.makeText(this, "Не удалось скачать файл", Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private static String fileName(String url, String contentDisposition) {
+        String name = null;
+        if (contentDisposition != null) {
+            String lower = contentDisposition.toLowerCase();
+            int idx = lower.indexOf("filename=");
+            if (idx >= 0) {
+                name = contentDisposition.substring(idx + "filename=".length()).trim();
+                if (name.startsWith("\"") || name.startsWith("'")) {
+                    name = name.substring(1);
+                }
+                int end = name.indexOf('"');
+                int end2 = name.indexOf(';');
+                if (end >= 0) {
+                    name = name.substring(0, end);
+                }
+                if (end2 >= 0 && (end < 0 || end2 < end)) {
+                    name = name.substring(0, end2);
+                }
+                name = name.trim();
+            }
+        }
+        if (name == null || name.isEmpty()) {
+            String path = Uri.parse(url).getLastPathSegment();
+            name = (path == null || path.isEmpty()) ? "holder-export" : path;
+        }
+        name = name.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+        return name.isEmpty() ? "holder-export" : name;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == FILE_CHOOSER_REQ) {
+            if (filePathCallback == null) {
+                return;
+            }
+            Uri[] results = null;
+            if (resultCode == RESULT_OK && data != null) {
+                if (data.getClipData() != null) {
+                    int count = data.getClipData().getItemCount();
+                    results = new Uri[count];
+                    for (int i = 0; i < count; i++) {
+                        results[i] = data.getClipData().getItemAt(i).getUri();
+                    }
+                } else if (data.getData() != null) {
+                    results = new Uri[]{data.getData()};
+                }
+            }
+            filePathCallback.onReceiveValue(results);
+            filePathCallback = null;
+            return;
+        }
+        if (requestCode == STORAGE_REQ) {
+            if (hasStorageAccess()) {
+                startServerAndLoad();
+            } else {
+                showStoragePermission();
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == STORAGE_REQ) {
+            if (hasStorageAccess()) {
+                startServerAndLoad();
+            } else {
+                showStoragePermission();
+            }
+            return;
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+        } else {
+            super.onBackPressed();
+        }
     }
 }

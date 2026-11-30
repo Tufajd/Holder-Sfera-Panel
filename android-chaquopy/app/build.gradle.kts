@@ -1,6 +1,29 @@
+import org.gradle.api.tasks.Sync
+
 plugins {
     id("com.android.application")
     id("com.chaquo.python")
+}
+
+val repoRoot = rootProject.projectDir.parentFile
+
+val stageBackend = tasks.register<Sync>("stageBackend") {
+    from(repoRoot) {
+        include("main.py")
+        include("core/**")
+        include("web/**")
+        include("database/migrations/**")
+        exclude("**/__pycache__/**")
+        exclude("**/*.pyc")
+    }
+    into(layout.buildDirectory.dir("generated/holderAssets/holder-app"))
+}
+
+tasks.matching { it.name.contains("Assets") }.configureEach {
+    dependsOn(stageBackend)
+}
+tasks.named("preBuild") {
+    dependsOn(stageBackend)
 }
 
 android {
@@ -28,6 +51,12 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(layout.buildDirectory.dir("generated/holderAssets"))
+        }
     }
 }
 
