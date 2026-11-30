@@ -124,17 +124,8 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:26px 0}
   transition:box-shadow .3s var(--ease),border-color .3s var(--ease),background-color .3s var(--ease);
 }
 .top:hover{box-shadow:var(--shadow-md)}
-.brand{
-  display:inline-flex;align-items:center;gap:10px;
-  font-weight:650;font-size:1.0625rem;letter-spacing:-.02em;white-space:nowrap;
-}
-.brand::before{
-  content:"";width:24px;height:24px;border-radius:50%;flex:none;
-  background:repeating-linear-gradient(168deg,var(--text) 0 2px,transparent 2px 4.5px);
-  mask:radial-gradient(circle,#000 68%,transparent 70%);
-  -webkit-mask:radial-gradient(circle,#000 68%,transparent 70%);
-  opacity:.95;
-}
+.brand{display:inline-flex;align-items:center;flex:none;line-height:0}
+.brand img{height:40px;width:auto;display:block;border-radius:9px}
 .top .inline{margin-left:auto}
 #nav{position:relative;order:3;flex:1 0 100%;display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none;padding:2px}
 #nav::-webkit-scrollbar{display:none}
@@ -695,17 +686,7 @@ ul.tree.root{padding-left:0;border-left:none}
   box-shadow:var(--shadow-lg);backdrop-filter:blur(20px) saturate(150%);-webkit-backdrop-filter:blur(20px) saturate(150%);
   animation:riseIn .5s var(--ease-out) both;
 }
-.login h1{
-  display:flex;flex-direction:column;align-items:center;gap:16px;
-  text-align:center;font-size:1.5rem;letter-spacing:-.03em;margin:0 0 8px;
-}
-.login h1::before{
-  content:"";width:64px;height:64px;border-radius:50%;
-  background:repeating-linear-gradient(168deg,var(--text) 0 3px,transparent 3px 6.5px);
-  mask:radial-gradient(circle,#000 68%,transparent 70%);
-  -webkit-mask:radial-gradient(circle,#000 68%,transparent 70%);
-  animation:spinSlow 24s linear infinite;
-}
+.login-brand{display:block;width:auto;height:60px;margin:0 auto 18px;border-radius:12px}
 .login p{text-align:center;color:var(--muted);margin:0 0 18px;font-size:.875rem}
 .login form{max-width:none}
 .login .error{margin-bottom:14px;animation:riseIn .3s var(--ease-out) both,shake .4s .15s var(--ease)}
@@ -849,8 +830,7 @@ html{scroll-behavior:smooth}
   .seg-btn{width:100%}
 }
 @media(max-width:380px){
-  .brand{font-size:.95rem;gap:8px}
-  .brand::before{width:20px;height:20px}
+  .brand img{height:32px}
   #nav a{padding:7px 11px;font-size:.82rem}
   h1{font-size:1.6rem}
   .cards{grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:9px}

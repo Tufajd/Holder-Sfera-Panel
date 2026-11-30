@@ -21,7 +21,9 @@
 </head>
 <body class="app page-{{ page }}" data-layout="app" data-page="{{ page }}" data-role="{{ 'admin' if viewer_admin else 'guest' }}" data-caps='{{ guest_policy|tojson }}'>
 <header class="top">
-  <span class="brand">Holder Sfera</span>
+  <a class="brand" href="/" aria-label="Holder Sfera">
+    <img src="/static/brand-banner.png?v={{ asset_v('brand-banner.png') }}" alt="Holder Sfera">
+  </a>
   <span class="role-chip {{ 'admin' if viewer_admin else 'guest' }}" title="{{ 'Устройство панели' if viewer_admin else 'Гостевой доступ' }}">{{ 'админ' if viewer_admin else 'гость' }}</span>
   <nav id="nav">
     <span class="nav-ink" aria-hidden="true"></span>
