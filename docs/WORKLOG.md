@@ -20,3 +20,18 @@
 **Шаг 1 — спайк.** Отдельный проект `android-chaquopy/` (Gradle + Chaquopy 17.2, Python 3.12, arm64-v8a) с тривиальным приложением. Оно ставит и импортирует `cryptography`, `fastapi`, `uvicorn`, `telethon`. CI собирает debug-APK. Цель — доказать, что `cryptography` ставится, до переноса бэкенда.
 
 **Дальше.** Если спайк зелёный: перенести бэкенд в `src/main/python`, поднять uvicorn в фоновом потоке, WebView на `127.0.0.1:4433`, данные в `os.environ["HOME"]`. Если `cryptography` не ставится: развилка — чистый Python для AES-GCM или другой способ упаковки.
+
+### Результат спайка — зелёный
+
+Три итерации CI:
+1. `setup-android@v3` падал на интерактивных лицензиях. Убрал, принимаю лицензии предустановленным `sdkmanager`, ставлю `platforms;android-34` и `build-tools;34.0.0`.
+2. `cryptography>=43` не резолвился: зеркало Chaquopy (`chaquo.com/pypi-13.1`) даёт максимум **42.0.8** под cp312/arm64. В коде нужны только `AESGCM`, `Scrypt`, `InvalidTag` — все есть в 42.0.8. Закрепил `==42.0.8`.
+3. `telethon` тянет `pyaes`, у которого на PyPI только sdist, а зеркало его не содержит (Chaquopy ставит только колёса). Собрал `pyaes-1.6.1-py3-none-any.whl` и подложил в `app/wheels/`, `install("wheels/...")`.
+
+Итог сборки: debug-APK **28 МБ**, только `arm64-v8a`. Внутри:
+- `lib/arm64-v8a/libpython3.12.so`, `libchaquopy_java.so`, sqlite, ssl;
+- `assets/chaquopy/requirements-common.imy`: `cryptography` с нативным `hazmat/bindings/_rust.so`, плюс `pyaes`, `telethon`, `fastapi`, `uvicorn`, `rsa`.
+
+Главный риск этапа B снят: нативная `cryptography` собирается и упаковывается под Android.
+
+**Следующий шаг.** Интегрировать настоящий бэкенд: код в `src/main/python`, данные в `filesDir`, uvicorn в фоновом потоке, WebView на `127.0.0.1:4433`. Отдельно решить доступ к `web/templates` и `web/static` (в APK они в assets, не на диске): распаковывать в `filesDir` при первом запуске либо грузить через ресурсы пакета.
