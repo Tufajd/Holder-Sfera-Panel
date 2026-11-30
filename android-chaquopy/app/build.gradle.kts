@@ -38,7 +38,7 @@ chaquopy {
             install("fastapi")
             install("uvicorn")
             install("telethon==1.45.0")
-            install("cryptography>=43")
+            install("cryptography==42.0.8")
             install("python-socks[asyncio]>=2.4")
             install("jinja2>=3.1")
             install("python-multipart>=0.0.9")
