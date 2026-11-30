@@ -49,3 +49,15 @@
 - Конвертеры (`TGConvertor`) идут через подпроцесс и на Android недоступны — не блокируют старт.
 
 Ограничения: нужен «Доступ ко всем файлам» для `/sdcard/holder`; пакет `com.tufajd.holdersfera` совпадает с фазой A, поэтому перед установкой B фазу A надо удалить (другая подпись).
+
+### Сборка и предпроверка (готово)
+
+- CI собрал debug-APK (29 МБ), внутри: `assets/holder-app/` (main.py, core/, web/templates+static, database/migrations) и `app.imy` с `bootstrap.pyc`.
+- Манифест: `com.tufajd.holdersfera`, versionCode 2, `MANAGE_EXTERNAL_STORAGE` + legacy-чтение/запись.
+- Локальный smoke-тест того же кода с `/sdcard/holder/.env`: сервер поднимается, миграции создают БД, `/` → 303, `/login` → 200.
+- `uvicorn 0.55.0` (ровно как в Chaquopy) успешно работает в фоновом потоке — сигналы не роняют.
+- `fcntl` присутствует в stdlib Chaquopy — ProcessLock рабочий.
+
+APK положен в `/sdcard/Download/holder-sfera-b2.apk`.
+
+Осталось: установить на устройство (сначала удалить фазу A — другая подпись), выдать «Доступ ко всем файлам», открыть. Проверка на железе — за ним.
