@@ -1,0 +1,12 @@
+{% macro nodes(items) %}
+<ul class="tree sidenav-tree">
+  {% for item in items %}
+  <li>
+    <a href="/accounts?folder={{ item.id }}">
+      {% if item.emoji %}<span class="folder-emoji">{{ item.emoji }}</span> {% endif %}{{ item.name }}
+    </a>
+    {% if item.children %}{{ nodes(item.children) }}{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}

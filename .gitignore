@@ -1,0 +1,30 @@
+.env
+.env.*
+!.env.example
+
+# данные и секреты
+database/*.db
+database/*.db-wal
+database/*.db-shm
+database/*.db.bak
+database/avatars/
+database/uploads/
+sessions/
+logs/
+backups/
+imports/
+tmp/
+exports/
+*.holder
+
+# карта проекта (codemap)
+.codemap/
+
+# сборка и кэши
+.app/
+build/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+venv/

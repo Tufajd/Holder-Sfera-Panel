@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Профили устройств</h1>
+<p class="muted small">
+  Один активный аккаунт = один уникальный профиль. Профиль назначается при импорте и
+  применяется без перелогина. Список принимается в <code>.json</code>, <code>.csv</code>
+  или pipe-формате (как в шаблоне устройств).
+</p>
+
+{% if notice %}<div class="glass ok-box"><p class="ok small">{{ notice }}</p></div>{% endif %}
+{% if error %}<div class="glass warn-box"><p class="error small">{{ error }}</p></div>{% endif %}
+
+<div class="grid">
+  <div class="card glass"><div class="k">Всего</div><div class="v">{{ counts.total }}</div></div>
+  <div class="card glass"><div class="k">Свободно</div><div class="v ok">{{ counts.free or 0 }}</div></div>
+  <div class="card glass"><div class="k">Назначено</div><div class="v">{{ counts.assigned or 0 }}</div></div>
+  <div class="card glass"><div class="k">Резерв</div><div class="v">{{ counts.reserved or 0 }}</div></div>
+  <div class="card glass"><div class="k">Выключено</div><div class="v muted">{{ counts.disabled or 0 }}</div></div>
+</div>
+
+<section class="panel wide">
+  <h2>Импорт списка устройств</h2>
+  <form method="post" action="/settings/device-profiles/import" enctype="multipart/form-data" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Файл
+      <input type="file" name="file" accept=".json,.csv,.txt" required>
+    </label>
+    <p class="muted small">Дубликаты по fingerprint пропускаются. Битые строки попадут в отчёт.</p>
+    <button type="submit">Импортировать профили</button>
+  </form>
+  {% if report %}
+  <p class="muted small">Добавлено: {{ report.added }} · пропущено: {{ report.skipped }} · ошибок: {{ report.errors|length }}</p>
+  {% if report.errors %}<ul class="small muted">{% for line in report.errors %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
+  {% endif %}
+</section>
+
+<section class="panel wide">
+  <h2>Назначение и чекер</h2>
+  <form method="post" action="/settings/device-profiles/settings" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="switch-line">
+      <input type="checkbox" name="auto_assign" value="1" {% if auto_assign %}checked{% endif %}>
+      <span class="switch-text"><b>Назначать профиль при импорте</b></span>
+    </label>
+    <label class="switch-line">
+      <input type="checkbox" name="strict" value="1" {% if strict %}checked{% endif %}>
+      <span class="switch-text"><b>Строгий режим</b><small>Без свободного профиля импорт не начнётся.</small></span>
+    </label>
+    <label class="switch-line">
+      <input type="checkbox" name="apply_on_import" value="1" {% if apply_on_import %}checked{% endif %}>
+      <span class="switch-text"><b>Применять профиль сразу</b></span>
+    </label>
+    <div class="log-filter-row">
+      <label>Жизнь архива экспорта, мин
+        <input name="export_ttl" type="number" min="1" max="1440" value="{{ export_ttl }}" required>
+      </label>
+      <label>Режим TData по умолчанию
+        <select name="tdata_mode">
+          <option value="single_common" {% if tdata_mode == 'single_common' %}selected{% endif %}>Один общий</option>
+          <option value="separate" {% if tdata_mode == 'separate' %}selected{% endif %}>Отдельный на аккаунт</option>
+        </select>
+      </label>
+    </div>
+    <button type="submit">Сохранить</button>
+  </form>
+  <div class="actions">
+    <button type="button" class="secondary" id="profiles-check">Проверить профили</button>
+  </div>
+  <p class="muted small" id="profiles-result" role="status"></p>
+</section>
+
+<section class="panel wide">
+  <h2>Список профилей</h2>
+  <div class="glass table-box">
+    <table class="log">
+      <thead><tr><th>#</th><th>Название</th><th>Платформа</th><th>Модель</th><th>ОС</th><th>Клиент</th><th>Язык</th><th>Статус</th><th></th></tr></thead>
+      <tbody>
+      {% for p in profiles %}
+      <tr>
+        <td class="muted">{{ p.id }}</td>
+        <td>{{ p.name }}</td>
+        <td>{{ p.platform }}</td>
+        <td class="muted small">{{ p.device_model }}</td>
+        <td>{{ p.system_version }}</td>
+        <td>{{ p.app_version }}</td>
+        <td class="muted small">{{ p.lang_code }} / {{ p.system_lang_code }}</td>
+        <td><span class="badge">{{ p.state }}</span></td>
+        <td>
+          <button type="button" class="mini secondary" data-profile-release="{{ p.id }}">Освободить</button>
+          <button type="button" class="mini secondary" data-profile-disable="{{ p.id }}">Выключить</button>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td class="muted" colspan="9">Профилей пока нет — импортируйте список.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+
+{% endblock %}

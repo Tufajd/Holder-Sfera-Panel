@@ -1,0 +1,603 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Настройки</h1>
+{% if is_admin %}<p class="muted small"><a href="/settings/device-profiles">Профили устройств</a> — импорт списка, резервирование и чекер.</p>{% endif %}
+
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if notice %}<p class="notice">{{ notice }}</p>{% endif %}
+
+{% set hints = {
+  "direct": "Системная сеть как есть. Если на телефоне включён VPN, он подхватится сам.",
+  "tun0": "Трафик идёт через VPN-интерфейс. Панель проверяет, что туннель поднят.",
+  "mtproxy": "Локальный MTProto-прокси по ссылке tg://proxy.",
+  "socks5": "Локальный SOCKS5-прокси, адрес вида host:port."
+} %}
+
+<section class="panel wide" id="theme-panel">
+  <h2>Оформление</h2>
+  <p class="muted small">Тема применяется сразу и запоминается в этом браузере. Базу данных она не затрагивает.</p>
+  <div class="swatches" role="group" aria-label="Тема">
+    <button type="button" class="swatch" data-theme-set="system"><span class="sw" style="background:linear-gradient(135deg,#0b0e14 0 50%,#f3f6fb 50% 100%)"></span><span class="sw-name">Системная</span></button>
+    <button type="button" class="swatch" data-theme-set="dark"><span class="sw" style="background:linear-gradient(135deg,#0b0e14 0 55%,#6aa8ff 55% 100%)"></span><span class="sw-name">Тёмная</span></button>
+    <button type="button" class="swatch" data-theme-set="light"><span class="sw" style="background:linear-gradient(135deg,#f3f6fb 0 55%,#2f7fd6 55% 100%)"></span><span class="sw-name">Светлая</span></button>
+    <button type="button" class="swatch" data-theme-set="amoled"><span class="sw" style="background:linear-gradient(135deg,#000 0 55%,#c7b3ff 55% 100%)"></span><span class="sw-name">AMOLED</span></button>
+    <button type="button" class="swatch" data-theme-set="midnight"><span class="sw" style="background:linear-gradient(135deg,#070d1d 0 55%,#8ab4ff 55% 100%)"></span><span class="sw-name">Полночь</span></button>
+    <button type="button" class="swatch" data-theme-set="graphite"><span class="sw" style="background:linear-gradient(135deg,#15161a 0 55%,#d7dbe4 55% 100%)"></span><span class="sw-name">Графит</span></button>
+    <button type="button" class="swatch" data-theme-set="lavender"><span class="sw" style="background:linear-gradient(135deg,#f5f1fc 0 55%,#7b57d9 55% 100%)"></span><span class="sw-name">Лаванда</span></button>
+    <button type="button" class="swatch" data-theme-set="mint"><span class="sw" style="background:linear-gradient(135deg,#edf8f2 0 55%,#1f9d68 55% 100%)"></span><span class="sw-name">Мята</span></button>
+    <button type="button" class="swatch" data-theme-set="peach"><span class="sw" style="background:linear-gradient(135deg,#fdf2ec 0 55%,#df6a33 55% 100%)"></span><span class="sw-name">Персик</span></button>
+    <button type="button" class="swatch" data-theme-set="sky"><span class="sw" style="background:linear-gradient(135deg,#eef5fd 0 55%,#2a7fd9 55% 100%)"></span><span class="sw-name">Небо</span></button>
+  </div>
+  <h2 class="sub">Material You: тема из любого цвета</h2>
+  <div class="seedrow">
+    <input type="color" id="seed-color" value="#3390ec" aria-label="Основной цвет темы">
+    <div class="seg" role="group" aria-label="Режим палитры">
+      <button type="button" class="seg-btn" data-seed-mode="dark">Тёмная</button>
+      <button type="button" class="seg-btn" data-seed-mode="light">Светлая</button>
+    </div>
+    <span class="muted small">Палитра строится по цвету и применяется без перезагрузки.</span>
+  </div>
+</section>
+
+{% set cap_hints = {
+  "write": "Добавлять, менять и удалять аккаунты, папки и импорт.",
+  "sync": "Останавливать, продолжать и запускать синхронизацию.",
+  "send": "Отправлять сообщения и запрашивать коды.",
+  "export": "Скачивать .session и архивы панели. Опасно: это полный доступ к аккаунтам.",
+  "logs": "Смотреть журнал событий."
+} %}
+
+{% if viewer_admin and auth_enabled %}
+<section class="panel wide" id="token-panel">
+  <h2>Токен входа</h2>
+  <p class="muted small">
+    Смена действует сразу и завершает старые сессии панели. Новый токен хранится зашифрованным;
+    после генерации он показывается один раз.
+  </p>
+  <p class="small">
+    <span class="muted">Сейчас:</span> <code>{{ panel_token_mask }}</code>
+    · {{ 'сохранён в настройках' if panel_token_custom else 'из .env или создан при запуске' }}
+  </p>
+  <form method="post" action="/settings/panel-token" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Новый токен
+      <input name="token" type="password" autocomplete="new-password" spellcheck="false"
+             minlength="20" maxlength="256" placeholder="от 20 символов; пусто — сгенерировать">
+    </label>
+    <div class="actions">
+      <button name="action" value="set" type="submit">Сохранить свой</button>
+      <button name="action" value="generate" type="submit" class="secondary">Сгенерировать</button>
+      {% if panel_token_custom %}
+      <button name="action" value="reset" type="submit" class="link">Сбросить на .env</button>
+      {% endif %}
+    </div>
+  </form>
+</section>
+{% endif %}
+
+{% if viewer_admin %}
+<section class="panel wide" id="guests-panel" data-csrf="{{ csrf }}">
+  <h2>Права гостей</h2>
+  <p class="muted small">
+    Гость — любой, кто открыл панель не с этого устройства: туннель, сеть, чужой адрес.
+    Переключатели применяются мгновенно: открытые вкладки получают обновление по SSE,
+    без перезагрузки и повторного входа.
+  </p>
+  <div class="caps">
+    {% for cap in guest_caps %}
+    <label class="switch-line">
+      <input type="checkbox" data-guest-cap="{{ cap.key }}" {% if cap.on %}checked{% endif %}>
+      <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+      <span class="switch-text"><b>{{ cap.title }}</b><small>{{ cap_hints.get(cap.key, "") }}</small></span>
+    </label>
+    {% endfor %}
+  </div>
+  <div class="actions">
+    <button type="button" id="guests-readonly" class="secondary">Только чтение</button>
+  </div>
+  <p class="small">
+    <span class="muted">Сейчас:</span> <b id="guests-summary">{{ guest_summary }}</b>
+    · <span class="muted">гостей онлайн: <span id="guests-online">{{ access_clients }}</span></span>
+  </p>
+</section>
+{% else %}
+<section class="panel wide" id="guest-panel" data-csrf="{{ csrf }}">
+  <h2>Гостевой доступ</h2>
+  <p class="muted small">
+    Вы подключены как гость. Настройки устройства и управление правами доступны только администратору.
+    Список ниже обновляется на лету, без перезагрузки страницы.
+  </p>
+  <ul class="list caps-list">
+    {% for cap in guest_caps %}
+    <li class="cap-line" data-cap="{{ cap.key }}">
+      <span class="badge {{ 'ready' if cap.on else 'muted' }}">{{ 'можно' if cap.on else 'нельзя' }}</span>
+      <span class="name">{{ cap.title }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if is_admin %}
+<section class="panel wide" id="access-panel" data-access-open="{{ '1' if access_open else '0' }}" data-csrf="{{ csrf }}">
+  <h2>Внешний доступ</h2>
+  <p class="muted small">
+    Открывает и закрывает панель для туннеля и сети мгновенно, без перезапуска. Видно только с этого устройства (127.0.0.1).
+    При закрытии у всех внешних клиентов соединение обрывается, они видят страницу 403 и больше не пытаются подключиться.
+  </p>
+  <p class="small">
+    <span class="muted">Сейчас:</span>
+    <b id="access-state" class="{{ 'ok' if access_open else 'error' }}">{{ 'открыт' if access_open else 'закрыт' }}</b>
+    <span class="muted"> · внешних подключений: <span id="access-clients">{{ access_clients }}</span></span>
+  </p>
+  <div class="actions">
+    <button type="button" id="access-toggle" class="{{ 'danger' if access_open else '' }}" {% if not access_open and not access_can_open %}disabled{% endif %}>
+      {{ 'Закрыть внешний доступ' if access_open else 'Открыть внешний доступ' }}
+    </button>
+  </div>
+  <div class="expiry-row">
+    <label for="access-expiry">Закрыть автоматически</label>
+    <select id="access-expiry" data-csrf="{{ csrf }}">
+      <option value="0" {% if not access_expiry_minutes %}selected{% endif %}>не закрывать</option>
+      {% for m in (15, 30, 60, 120, 240) %}
+      <option value="{{ m }}" {% if access_expiry_minutes == m %}selected{% endif %}>{{ m }} мин</option>
+      {% endfor %}
+    </select>
+    <span class="muted small" id="access-expiry-note">{% if access_expires %}осталось {{ (access_expires // 60) + 1 }} мин{% else %}таймер выключен{% endif %}</span>
+  </div>
+  {% if not access_can_open %}<p class="warn">Открыть нельзя: вход по токену выключен (AUTH_ENABLED=false).</p>{% endif %}
+</section>
+
+<section class="panel wide" id="syncstart-panel" data-on="{{ '1' if sync_on_start else '0' }}" data-csrf="{{ csrf }}">
+  <h2>Синхронизация при запуске</h2>
+  <p class="muted small">
+    Выключено: после запуска панели сразу ничего не синхронизируется, просто идёт обычный отсчёт до следующего прохода.
+    Включено: первый проход стартует через несколько секунд после запуска. Изменение действует со следующего запуска панели.
+  </p>
+  <p class="small"><span class="muted">Сейчас:</span> <b id="syncstart-state" class="{{ 'ok' if sync_on_start else 'muted' }}">{{ 'включена' if sync_on_start else 'выключена' }}</b></p>
+  <div class="actions">
+    <button type="button" id="syncstart-toggle" {% if not sync_available %}disabled{% endif %}>{{ 'Выключить' if sync_on_start else 'Включить' }}</button>
+  </div>
+  {% if not sync_available %}<p class="muted small">Фоновая синхронизация выключена или Telegram API не настроен.</p>{% endif %}
+
+  <h3>Расписание</h3>
+  <p class="muted small">
+    Меняется без перезапуска: новый интервал применяется к следующему ожиданию,
+    тихие часы проверяются перед каждым проходом.
+  </p>
+  <form method="post" action="/settings/sync-schedule" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Интервал между проходами, минут
+      <input name="minutes" type="number" min="1" max="1440" step="1" required value="{{ schedule.minutes }}">
+    </label>
+    <label>Случайный разброс, %
+      <input name="jitter" type="number" min="0" max="50" step="1" required value="{{ schedule.jitter_pct }}">
+    </label>
+    <label class="switch-line">
+      <input type="checkbox" name="quiet" value="1" {% if schedule.quiet %}checked{% endif %}>
+      <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+      <span class="switch-text"><b>Тихие часы</b><small>Не запускать фоновые проходы в выбранном окне.</small></span>
+    </label>
+    <div class="actions">
+      <label>С <select name="quiet_from">
+        {% for hour in range(24) %}
+        <option value="{{ hour }}" {{ 'selected' if schedule.quiet_from == hour }}>{{ '%02d:00'|format(hour) }}</option>
+        {% endfor %}
+      </select></label>
+      <label>До <select name="quiet_to">
+        {% for hour in range(24) %}
+        <option value="{{ hour }}" {{ 'selected' if schedule.quiet_to == hour }}>{{ '%02d:00'|format(hour) }}</option>
+        {% endfor %}
+      </select></label>
+      <label>Пояс <select name="tz_minutes">
+        {% for zone in quiet_zones %}
+        <option value="{{ zone }}" {{ 'selected' if schedule.tz_minutes == zone }}>UTC{{ '%+03d:00'|format(zone // 60) }}</option>
+        {% endfor %}
+      </select></label>
+    </div>
+    <button type="submit">Сохранить расписание</button>
+  </form>
+</section>
+
+<section class="panel wide" id="alerts-panel" data-status-url="/settings/alerts.json">
+  <h2>Уведомления в Telegram</h2>
+  <p class="muted small">
+    Бот присылает баны, карантин, ошибки синхронизации и импорта. Создайте бота у @BotFather,
+    вставьте токен сюда и один раз привяжите свой профиль кодом. Дальше вход не спрашивается.
+    Бот запускается вместе с панелью и работает через её сеть.
+  </p>
+  {% if alerts is none %}
+  <p class="warn">Сервис уведомлений недоступен: панель запущена без него.</p>
+  {% else %}
+  {% if not alerts.api_configured %}
+  <p class="warn">Нужны <code>TG_API_ID</code> и <code>TG_API_HASH</code> в <code>.env</code>: без них бот не подключится.</p>
+  {% endif %}
+  <p class="small">
+    <span class="muted">Состояние:</span>
+    <b id="alerts-state" data-bound="{{ '1' if alerts.bound else '0' }}" class="{{ 'ok' if alerts.bound else 'warn' if alerts.configured else 'muted' }}">{% if alerts.bound %}привязан{% elif alerts.configured %}ожидает привязки{% else %}не настроен{% endif %}</b>
+    {% if alerts.bot_username %}<span class="muted"> · <a href="https://t.me/{{ alerts.bot_username }}" target="_blank" rel="noopener">@{{ alerts.bot_username }}</a></span>{% endif %}
+    <span class="muted" id="alerts-running">{% if alerts.running %} · на связи{% endif %}</span>
+    {% if alerts.last_error %}<span class="error small" id="alerts-error"> · {{ alerts.last_error }}</span>{% else %}<span class="error small" id="alerts-error"></span>{% endif %}
+  </p>
+  <p class="notice small" id="alerts-code"{% if not alerts.bind_code %} hidden{% endif %}>
+    Код привязки: <b id="alerts-code-value">{{ alerts.bind_code }}</b>
+    <span class="muted">(<span id="alerts-code-seconds">{{ alerts.bind_seconds }}</span> с)</span>.
+    Отправьте боту <code id="alerts-code-command">/start {{ alerts.bind_code }}</code>.
+  </p>
+
+  <form method="post" action="/settings/alerts" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Токен бота
+      <input name="token" type="password" autocomplete="off" spellcheck="false"
+             placeholder="{{ 'токен сохранён, оставьте пустым' if alerts.configured else '123456:AA…' }}">
+    </label>
+    <label class="switch-line">
+      <input type="checkbox" name="enabled" id="alerts-enabled" value="1" {% if alerts.enabled %}checked{% endif %}>
+      <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+      <span class="switch-text"><b>Уведомления включены</b><small>Выключение не отвязывает профиль.</small></span>
+    </label>
+    <button type="submit">Сохранить уведомления</button>
+  </form>
+
+  <div class="actions">
+    <form method="post" action="/settings/alerts/bind" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="secondary" type="submit" {% if not alerts.configured or alerts.bound or not alerts.api_configured %}disabled{% endif %}>Получить код привязки</button>
+    </form>
+    {% if alerts.bound or alerts.channels.webhook or alerts.channels.ntfy or alerts.channels.gotify %}
+    <form method="post" action="/settings/alerts/test" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="secondary" type="submit">Отправить проверку</button>
+    </form>
+    {% endif %}
+    {% if alerts.bound %}
+    <form method="post" action="/settings/alerts/unbind" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="link" type="submit">Отвязать профиль</button>
+    </form>
+    {% endif %}
+  </div>
+
+  <h3>Другие каналы</h3>
+  <p class="muted small">
+    Webhook получает JSON <code>{"title", "text", "source"}</code>; ntfy принимает текст,
+    Gotify — JSON. Адреса хранятся зашифрованными и после сохранения не показываются.
+    Внешние каналы работают даже без Telegram-бота, если включены уведомления.
+  </p>
+  <p class="small">
+    <span class="muted">Сейчас:</span>
+    webhook — {{ 'есть' if alerts.channels.webhook else 'нет' }} ·
+    ntfy — {{ 'есть' if alerts.channels.ntfy else 'нет' }} ·
+    Gotify — {{ 'есть' if alerts.channels.gotify else 'нет' }} ·
+    дайджест — {{ 'включён' if alerts.digest else 'выключен' }}
+  </p>
+  <form method="post" action="/settings/alerts/channels" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Webhook URL
+      <input name="webhook" type="url" autocomplete="off" spellcheck="false"
+             placeholder="{{ 'сохранён, оставьте пустым' if alerts.channels.webhook else 'https://example.com/holder' }}">
+    </label>
+    <label class="check-line"><input type="checkbox" name="clear_webhook" value="1"> Удалить webhook</label>
+    <label>ntfy URL
+      <input name="ntfy" type="url" autocomplete="off" spellcheck="false"
+             placeholder="{{ 'сохранён, оставьте пустым' if alerts.channels.ntfy else 'https://ntfy.sh/my-topic' }}">
+    </label>
+    <label class="check-line"><input type="checkbox" name="clear_ntfy" value="1"> Удалить ntfy</label>
+    <label>Gotify URL
+      <input name="gotify" type="url" autocomplete="off" spellcheck="false"
+             placeholder="{{ 'сохранён, оставьте пустым' if alerts.channels.gotify else 'https://gotify.example/message?token=…' }}">
+    </label>
+    <label class="check-line"><input type="checkbox" name="clear_gotify" value="1"> Удалить Gotify</label>
+    <label class="switch-line">
+      <input type="checkbox" name="digest" value="1" {% if alerts.digest %}checked{% endif %}>
+      <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+      <span class="switch-text"><b>Ежедневный дайджест</b><small>Сводка по аккаунтам раз в сутки.</small></span>
+    </label>
+    <label>Час дайджеста (UTC)
+      <select name="digest_hour">
+        {% for hour in range(24) %}
+        <option value="{{ hour }}" {{ 'selected' if alerts.digest_hour == hour }}>{{ '%02d:00'|format(hour) }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Сохранить каналы</button>
+  </form>
+  <p class="muted small">После смены сети панели перезапустите панель или сохраните токен ещё раз. Команды бота: <code>/status</code> — сводка, <code>/stop</code> — выключить уведомления. Коды входа и сессии в сообщения не попадают.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if viewer_admin %}
+<section class="panel">
+  <h2>Сеть</h2>
+  <p class="muted small">
+    Режим применяется к новым подключениям без перезапуска панели.
+    Telegram API и сессии не меняются.
+  </p>
+
+  {% if not network_available %}
+  <p class="warn">Настройки сети недоступны: ядро запущено без сетевого сервиса.</p>
+  {% else %}
+  <form method="post" action="/settings/network" class="stack netform" data-mode="{{ config.mode }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+
+    <div class="tiles" role="radiogroup" aria-label="Режим сети">
+      {% for mode in modes %}
+      <label class="tile">
+        <input type="radio" name="mode" value="{{ mode.value }}" {% if config.mode == mode.value %}checked{% endif %}>
+        <span class="tile-body">
+          <b>{{ mode.title }}</b>
+          <small>{{ hints.get(mode.value, "") }}</small>
+        </span>
+      </label>
+      {% endfor %}
+    </div>
+
+    <label class="link-field">Ссылка MTProto-прокси или адрес SOCKS5
+      <input name="link" value="{{ link_value }}" autocomplete="off"
+             placeholder="{% if config.mode == 'mtproxy' %}оставьте пустым, чтобы не менять{% else %}tg://proxy?server=...&port=...&secret=... или 127.0.0.1:1080{% endif %}">
+    </label>
+    <p class="muted small link-field">
+      Секрет прокси не показывается в панели и не попадает в журнал.
+    </p>
+
+    <button type="submit">Сохранить режим</button>
+  </form>
+
+  <form method="post" action="/settings/network/check" class="actions">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="secondary" type="submit">Проверить соединение</button>
+  </form>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>Интерфейсы и маршрут</h2>
+  <p class="small">
+    <span class="muted">До Telegram:</span> {{ route_text }}
+  </p>
+  <p class="small">
+    <span class="muted">tun0:</span>
+    {% if netinfo.tun0 == 'present' %}<span class="ok">найден</span>
+    {% elif netinfo.tun0 == 'alias' %}<span class="ok">VPN найден как {{ netinfo.vpn_name or netinfo.route_iface }}</span>
+    {% elif netinfo.tun0 == 'unknown' %}<span class="warn">список интерфейсов недоступен</span>
+    {% else %}<span class="error">не найден</span>{% endif %}
+    {% if netinfo.default_iface %}<span class="muted"> · маршрут по умолчанию: {{ netinfo.default_iface }}</span>{% endif %}
+  </p>
+  {% if netinfo.interfaces %}
+  <div class="table-box">
+    <table class="log ifaces">
+      {% for item in netinfo.interfaces %}
+      <tr>
+        <td class="name">{{ item.name }}</td>
+        <td class="muted">{{ item.ipv4 or "—" }}</td>
+        <td>{% if item.up is none %}<span class="muted">?</span>{% elif item.up %}<span class="ok">up</span>{% else %}<span class="muted">down</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% else %}
+  <p class="muted small">Система не отдаёт список интерфейсов. Это нормально для Android: ориентируйтесь на проверку соединения.</p>
+  {% endif %}
+</section>
+
+{% if checked %}
+<section class="panel wide">
+  <h2>Результат проверки</h2>
+  <p class="{{ 'ok' if checked.ok else 'error' }}">
+    {{ 'Соединение работает' if checked.ok else 'Соединение не работает' }}
+    · {{ checked.mode }} · {{ checked.seconds }} с
+  </p>
+  <ul class="list">
+    {% for step in checked.checks %}
+    <li class="check-line">
+      <span class="badge {{ 'ready' if step.ok else 'error' }}">{{ 'OK' if step.ok else 'ОШИБКА' }}</span>
+      <span class="name">{{ step.title }}</span>
+      <span class="muted small">{{ step.detail }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if checked.recommendation %}
+  <p class="warn">{{ checked.recommendation }}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="panel wide">
+  <h2>Перенос и резервные копии</h2>
+  <p class="muted small">
+    Архив <code>.holder</code> зашифрован ключом хранилища и лежит в папке <code>exports</code> рядом с базой.
+    При импорте текущие данные сохраняются: аккаунты с тем же номером пропускаются, новые добавляются.
+    Перед слиянием создаётся копия <code>holder.db.bak</code>.
+  </p>
+  <form method="post" action="/settings/export" class="actions">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit">Экспортировать панель</button>
+  </form>
+  <form method="post" action="/settings/import" enctype="multipart/form-data" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Архив для импорта
+      <input type="file" name="file" accept=".holder" required>
+    </label>
+    <button class="secondary" type="submit">Импортировать и слить</button>
+  </form>
+  <h2 class="sub">Импорт Telethon-пакета</h2>
+  <p class="muted small">Пакет, созданный экспортом панели. Свои аккаунты распознаются по telegram_id и не дублируются.</p>
+  <form class="stack" id="package-import" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Архив пакета <input type="file" name="file" accept=".zip" required></label>
+    <label>Пароль пакета <input type="password" name="password" autocomplete="off" placeholder="если архив защищён"></label>
+    <button type="submit" class="secondary">Импортировать пакет</button>
+  </form>
+  <p class="muted small" id="package-status" role="status"></p>
+  {% if exports %}
+  <h2 class="sub">Готовые архивы</h2>
+  <ul class="list">
+    {% for item in exports %}
+    <li class="check-line">
+      <span class="name">{{ item.name }}</span>
+      <span class="muted small">{{ (item.size / 1024)|round|int }} КБ · {{ item.at.strftime('%Y-%m-%d %H:%M') }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+
+{% if is_admin %}
+<section class="panel wide" id="storage-panel">
+  <h2>Хранение и сессии</h2>
+  <p class="muted small">
+    Журнал и резервные копии чистятся при запуске и при сохранении этих настроек.
+    Сброс сессий завершает вход во всех браузерах и на всех устройствах.
+  </p>
+  <form method="post" action="/settings/storage" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="log-filter-row">
+      <label>Копии каждые, ч
+        <input name="backup_hours" type="number" min="1" max="168" value="{{ storage.backup_hours }}" required>
+      </label>
+      <label>Хранить копий
+        <input name="backup_keep" type="number" min="1" max="60" value="{{ storage.backup_keep }}" required>
+      </label>
+      <label>Журнал, дней (0 — без срока)
+        <input name="log_days" type="number" min="0" max="365" value="{{ storage.log_days }}" required>
+      </label>
+      <label>Строк журнала
+        <input name="log_rows" type="number" min="1000" max="200000" value="{{ storage.log_rows }}" required>
+      </label>
+      <label>Сессия панели, ч
+        <input name="session_ttl_hours" type="number" min="1" max="720" value="{{ session_ttl_hours }}" required>
+      </label>
+    </div>
+    <label class="switch-line">
+      <input type="checkbox" name="cut_sessions" value="1">
+      <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+      <span class="switch-text"><b>Завершить все сессии панели</b><small>После сохранения придётся войти заново.</small></span>
+    </label>
+    <button type="submit">Сохранить</button>
+  </form>
+</section>
+
+<section class="panel wide" id="limits-panel">
+  <h2>Лимиты</h2>
+  <p class="muted small">
+    Значения применяются сразу, без перезапуска. Рядом показан источник: панель, .env или значение по умолчанию.
+  </p>
+  <form method="post" action="/settings/limits" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="log-filter-row">
+      {% for spec in limit_specs %}
+      <label>{{ spec.title }}{% if spec.unit %}, {{ spec.unit }}{% endif %}
+        <input name="{{ spec.key }}" type="number" step="any" min="{{ spec.low }}" max="{{ spec.high }}"
+               value="{{ limits[spec.key] }}" required>
+        <small class="muted">источник: {{ limit_sources[spec.key] }}{% if spec.recommended %} · рекомендуем до {{ spec.recommended }}{% endif %}</small>
+      </label>
+      {% endfor %}
+    </div>
+    <p class="warn small">Больше аккаунтов = дольше импорт и выше риск лимитов Telegram.</p>
+    <div class="actions">
+      <button type="submit">Сохранить лимиты</button>
+      <button type="submit" name="reset_limits" value="1" class="secondary">Сбросить к значениям по умолчанию</button>
+    </div>
+  </form>
+</section>
+
+<section class="panel wide" id="maintenance-panel">
+  <h2>Обслуживание базы</h2>
+  <p class="muted small">Работает автоматически в тихие часы и когда нет активных задач. Перед VACUUM создаётся бэкап.</p>
+  <form method="post" action="/settings/maintenance" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="switch-line">
+      <input type="checkbox" name="maintenance_enabled" value="1" {% if maintenance.enabled %}checked{% endif %}>
+      <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+      <span class="switch-text"><b>Авто-обслуживание</b><small>checkpoint, VACUUM и чистка старых данных.</small></span>
+    </label>
+    <div class="log-filter-row">
+      <label>Интервал, ч
+        <input name="maintenance_interval_hours" type="number" min="1" max="168" value="{{ maintenance.hours }}" required>
+      </label>
+      <label>Порог WAL, МБ
+        <input name="maintenance_wal_threshold_mb" type="number" min="4" max="1024" value="{{ (maintenance.wal_threshold_bytes // 1048576) }}" required>
+      </label>
+      <label>Порог свободных страниц, %
+        <input name="maintenance_vacuum_threshold_pct" type="number" min="1" max="90" value="{{ maintenance.vacuum_threshold_pct }}" required>
+      </label>
+    </div>
+    <button type="submit">Сохранить</button>
+  </form>
+  <p class="muted small">
+    Последний запуск: {{ maintenance_state.last_run or '—' }} ·
+    VACUUM: {{ maintenance_state.last_vacuum or '—' }} ·
+    результат: {{ maintenance_state.last_result or '—' }}
+  </p>
+  <div class="actions">
+    <a class="button secondary" href="/diagnostics">Открыть диагностику</a>
+  </div>
+</section>
+
+<section class="panel wide" id="error-alerts-panel">
+  <h2>Уведомления об ошибках</h2>
+  <form method="post" action="/settings/notifications" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="switch-line">
+      <input type="checkbox" name="alert_on_error" value="1" {% if alert_on_error %}checked{% endif %}>
+      <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+      <span class="switch-text"><b>Уведомлять об ошибках</b><small>Сразу, без дайджеста, в привязанный бот и каналы.</small></span>
+    </label>
+    <label class="switch-line">
+      <input type="checkbox" name="alert_on_partial" value="1" {% if alert_on_partial %}checked{% endif %}>
+      <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+      <span class="switch-text"><b>Уведомлять о частичных ошибках</b><small>Если операция прошла не целиком.</small></span>
+    </label>
+    <label class="switch-line">
+      <input type="checkbox" name="alert_on_delivery" value="1" {% if alert_on_delivery %}checked{% endif %}>
+      <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+      <span class="switch-text"><b>Ошибки доставки уведомлений</b><small>Без рекурсии: повторно по тому же каналу не отправляется.</small></span>
+    </label>
+    <label class="switch-line">
+      <input type="checkbox" name="metrics_enabled" value="1" {% if metrics_enabled %}checked{% endif %}>
+      <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+      <span class="switch-text"><b>Endpoint /metrics</b><small>OpenMetrics без телефонов и ID, только для администратора устройства.</small></span>
+    </label>
+    <button type="submit">Сохранить</button>
+  </form>
+</section>
+
+<p class="muted small">Holder Sfera <strong>v{{ app_version }}</strong> · парсер TData <strong>{{ parser_version }}</strong></p>
+{% endif %}
+
+{% if transfer %}
+<div class="modal-back" {% if transfer.kind != 'conflicts' %}data-modal-close{% endif %}></div>
+<div class="modal {{ 'ok' if transfer.ok else 'err' }}" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <h3 id="modal-title">{{ transfer.title }}</h3>
+  {% if transfer.kind == 'conflicts' %}
+  <p>В архиве {{ transfer.accounts }} акк., из них уже есть в панели: {{ transfer.total }}.</p>
+  <ul>
+    {% for name in transfer.conflicts %}<li>{{ name }}</li>{% endfor %}
+    {% if transfer.more %}<li class="muted">и ещё {{ transfer.more }}</li>{% endif %}
+  </ul>
+  {% for w in transfer.warnings %}<p class="warn small">{{ w }}</p>{% endfor %}
+  <p class="muted small">Что сделать с совпадающими аккаунтами?</p>
+  <form method="post" action="/settings/import/confirm" class="choices">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="pending" value="{{ transfer.token }}">
+    <input type="hidden" name="filename" value="{{ transfer.filename }}">
+    <button type="submit" name="policy" value="skip">Пропустить совпадающие</button>
+    <button type="submit" name="policy" value="overwrite" class="secondary">Перезаписать существующие</button>
+    <button type="submit" name="policy" value="copies" class="secondary">Импортировать как копии</button>
+    <button type="submit" name="policy" value="cancel" class="link">Отмена</button>
+  </form>
+  {% elif transfer.ok %}
+  <ul>{% for line in transfer.lines %}<li>{{ line }}</li>{% endfor %}</ul>
+  <button type="button" data-modal-close>Закрыть</button>
+  {% else %}
+  <p>{{ transfer.error }}</p>
+  <p class="muted small">Подробности в журнале.</p>
+  <button type="button" data-modal-close>Закрыть</button>
+  {% endif %}
+</div>
+{% endif %}
+{% endif %}
+
+{% endblock %}

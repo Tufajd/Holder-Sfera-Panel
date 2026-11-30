@@ -1,0 +1,266 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Аккаунты</h1>
+
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if notice %}<p class="notice">{{ notice }}</p>{% endif %}
+
+<form method="get" action="/accounts" class="search" id="acc-search" role="search">
+  <input type="search" name="q" value="{{ q }}" placeholder="Поиск: +1, @username, метка, имя"
+         autocomplete="off" enterkeyhint="search" aria-label="Поиск аккаунтов">
+  {% if selected %}<input type="hidden" name="folder" value="{{ selected }}">{% endif %}
+  <select name="status" aria-label="Статус">
+    <option value="">Все статусы</option>
+    {% for value, label in (('ok', 'ok'), ('risk', 'risk'), ('banned', 'banned'), ('unauthorized', 'unauthorized')) %}
+    <option value="{{ value }}" {{ 'selected' if state_filter == value }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <select name="sort" aria-label="Сортировка">
+    {% for value, label in (('status', 'по статусу'), ('name', 'по имени'), ('checked', 'по проверке'), ('created', 'по добавлению')) %}
+    <option value="{{ value }}" {{ 'selected' if sort == value }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <button class="secondary" type="submit">Найти</button>
+</form>
+
+<details class="saved-views" id="saved-views">
+  <summary>Сохранённые виды</summary>
+  <div class="stack">
+    <label>Название
+      <input id="saved-view-name" maxlength="40" placeholder="Например, проблемные">
+    </label>
+    <div class="actions">
+      <button type="button" id="saved-view-save">Сохранить текущий вид</button>
+      <button type="button" class="secondary" id="saved-view-apply">Открыть</button>
+      <button type="button" class="danger" id="saved-view-delete">Удалить</button>
+    </div>
+    <select id="saved-view-list" aria-label="Сохранённые виды">
+      <option value="">— выберите сохранённый вид —</option>
+    </select>
+  </div>
+</details>
+
+<div class="seg" role="group" aria-label="Вид списка">
+  {% for mode, label in (('table', 'Таблица'), ('cards', 'Карточки')) %}
+  <form method="post" action="/accounts/view" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="view" value="{{ mode }}">
+    {% if selected %}<input type="hidden" name="folder" value="{{ selected }}">{% endif %}
+    {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
+    {% if state_filter %}<input type="hidden" name="status" value="{{ state_filter }}">{% endif %}
+    {% if sort != 'status' %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
+    <button type="submit" class="seg-btn {{ 'on' if view_mode == mode }}" aria-pressed="{{ 'true' if view_mode == mode else 'false' }}">{{ label }}</button>
+  </form>
+  {% endfor %}
+</div>
+
+<div id="acc-filter">
+  {% set qs = ('&' ~ filter_qs) if filter_qs else '' %}
+  <div class="chips" role="group" aria-label="Папки">
+    <a class="chip {{ 'on' if not selected }}" href="/accounts{{ ('?' ~ filter_qs) if filter_qs else '' }}">Все <span>{{ total }}</span></a>
+    <a class="chip {{ 'on' if selected == 'none' }}" href="/accounts?folder=none{{ qs }}">Без папки <span>{{ unfiled }}</span></a>
+    {% for f in folders %}
+    <a class="chip {{ 'on' if selected == f.id }}" href="/accounts?folder={{ f.id }}{{ qs }}">{{ f.label }} <span>{{ counts.get(f.id, 0) }}</span></a>
+    {% endfor %}
+  </div>
+</div>
+
+<div id="acc-results">
+  {% if folder_path or q or state_filter or sort != 'status' %}
+  <p class="muted small">
+    {% if folder_path %}Папка: {{ folder_path }}{% if selected != 'none' %} (с вложенными){% endif %}{% endif %}
+    {% if q %}{% if folder_path %} · {% endif %}Найдено: {{ accounts|length }} из {{ in_scope }}{% endif %}
+    {% if state_filter %} · статус: {{ state_filter }}{% endif %}
+    {% if sort != 'status' %} · сортировка: {{ sort }}{% endif %}
+    · <a href="/accounts">сбросить</a>
+  </p>
+  {% endif %}
+
+  {% if accounts and view_mode == 'cards' %}
+  <ul class="cards">
+    {% for c in cards %}
+    <li>
+      <a class="acard" href="/accounts/{{ c.id }}"{% if c.color %} style="--c: {{ c.color }}"{% endif %}>
+        <span class="ava">
+          {% if c.avatar %}<img src="{{ c.avatar }}" alt="">{% else %}<span class="ph">{{ c.initial }}</span>{% endif %}
+          {% if c.emoji %}<span class="emo">{{ c.emoji }}</span>{% endif %}
+        </span>
+        <span class="ctext">
+          <span class="cname">{{ c.name }}</span>
+          <span class="cmeta">
+            <span class="dot lvl-{{ c.level }}" title="{{ c.state }}"></span>
+            {% if c.tag %}<span class="badge">{{ c.tag }}</span>{% endif %}
+            {% if c.folder %}<span class="muted small">{{ c.folder }}</span>{% endif %}
+          </span>
+        </span>
+      </a>
+      <script type="application/json" class="card-data">{{ c|tojson }}</script>
+    </li>
+    {% endfor %}
+  </ul>
+  {% elif accounts %}
+  <form method="post" action="/accounts/bulk" class="bulk-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="q" value="{{ q }}">
+    {% if selected %}<input type="hidden" name="folder" value="{{ selected }}">{% endif %}
+    {% if state_filter %}<input type="hidden" name="status" value="{{ state_filter }}">{% endif %}
+    {% if sort != 'status' %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
+    <ul class="list">
+      {% for a in accounts %}
+      {% set real_name = ((a.first_name or "") ~ " " ~ (a.last_name or ""))|trim %}
+      <li class="acc"{% if a.custom_color %} style="border-left: 4px solid {{ a.custom_color }}"{% endif %}>
+        <label class="pick-box"><input type="checkbox" class="pick" name="account_ids" value="{{ a.id }}" aria-label="Выбрать аккаунт"></label>
+        <a href="/accounts/{{ a.id }}">
+          {% if a.avatar_path %}
+          <img class="avatar small" src="/accounts/{{ a.id }}/avatar?v={{ a.updated_at }}" alt="">
+          {% else %}
+          <span class="avatar placeholder small">?</span>
+          {% endif %}
+          <span class="name">{% if a.custom_emoji %}{{ a.custom_emoji }} {% endif %}{{ a.custom_name or real_name or a.phone }}</span>
+          {% set st = states[a.id] %}<span class="badge {{ st.status }}{% if st.quarantine %} quarantine{% endif %}" data-acc-badge="{{ a.id }}">{{ st.label }}</span>
+          <span class="muted small">{{ a.phone }}</span>
+          {% if a.username %}<span class="muted small">@{{ a.username }}</span>{% endif %}
+          {% if a.custom_tag %}<span class="badge">{{ a.custom_tag }}</span>{% endif %}
+          {% set src_label = {'phone': 'номер', 'string': 'строка', 'session_file': 'файл', 'tdata': 'TData'}.get(a.source_type, a.source_type) %}
+          {% if src_label %}<span class="badge" title="Источник аккаунта">{{ src_label }}</span>{% endif %}
+          {% for f in a_folders.get(a.id, []) %}
+          <span class="badge">{{ f.name }}</span>
+          {% endfor %}
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="bulk" id="bulk-bar">
+      <label class="pick-all"><input type="checkbox" id="pick-all" class="pick"> Все <b id="bulk-n"></b></label>
+      <select name="folder_id" aria-label="Куда переместить выбранные">
+        <option value="">— переместить в… —</option>
+        <option value="none">Убрать из папки</option>
+        {% for f in folders %}<option value="{{ f.id }}">{{ f.label }}</option>{% endfor %}
+      </select>
+      <button type="submit">Применить</button>
+      <button type="button" class="secondary" id="export-open">Экспортировать <b id="export-n"></b></button>
+    </div>
+  </form>
+  {% else %}
+  <p class="muted">
+    {% if q %}Ничего не найдено по «{{ q }}»{% if state_filter %} со статусом {{ state_filter }}{% endif %}.
+    {% elif state_filter %}Нет аккаунтов со статусом {{ state_filter }}.
+    {% elif folder_path %}В этой папке пока нет аккаунтов.
+    {% else %}Пока ни одного аккаунта.{% endif %}
+  </p>
+  {% endif %}
+</div>
+
+<p><a class="button" href="/accounts/new" data-add-account>Добавить аккаунт</a></p>
+
+<div class="sheet-back" id="sheet-back"></div>
+<section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" aria-hidden="true">
+  <header class="sheet-head">
+    <h2 id="sheet-title"></h2>
+    <button type="button" class="sheet-x secondary" aria-label="Закрыть" data-sheet-close>✕</button>
+  </header>
+  <div class="sheet-body">
+    <h3>Telegram</h3>
+    <dl class="kv" id="sheet-tg"></dl>
+    <h3>Папка</h3>
+    <p id="sheet-folder" class="muted"></p>
+    <h3>Моё оформление</h3>
+    <form method="post" id="sheet-form" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Имя <input name="custom_name" maxlength="64"></label>
+      <label>Эмодзи <input name="custom_emoji" maxlength="16" class="emoji-input"></label>
+      <label>Метка <input name="custom_tag" maxlength="32"></label>
+      <label>Цвет <input name="custom_color" placeholder="#3390ec" pattern="#[0-9a-fA-F]{6}" maxlength="7"></label>
+      <label>Заметка <textarea name="custom_note" rows="2" maxlength="512"></textarea></label>
+      <button type="submit">Сохранить оформление</button>
+    </form>
+    <p><a class="button secondary" id="sheet-open" href="#">Открыть страницу аккаунта</a></p>
+  </div>
+</section>
+<div class="modal-back export-backdrop" id="export-back" hidden></div>
+<section class="modal export-dialog" id="export-modal" role="dialog" aria-modal="true"
+         aria-labelledby="export-title" aria-describedby="export-description" hidden>
+  <header class="export-dialog-head">
+    <div class="export-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 17v3h14v-3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <button type="button" class="export-close" id="export-close" aria-label="Закрыть">×</button>
+    <p class="eyebrow">HOLDER SFERA · DATA TRANSFER</p>
+    <h2 id="export-title">Экспорт аккаунтов</h2>
+    <p class="export-lead" id="export-description">Подготовьте архив выбранных аккаунтов. Исходные сессии не изменяются.</p>
+    <div class="export-selection"><span class="export-selection-dot"></span><span>Выбрано аккаунтов</span><strong id="export-selected-count">—</strong></div>
+  </header>
+
+  <form class="stack export-form" id="export-form">
+    <div class="export-section">
+      <div class="export-section-title"><span>01</span><div><strong>Формат архива</strong><small>Выберите структуру данных</small></div></div>
+      <div class="export-formats" role="group" aria-label="Формат экспорта">
+        <button type="button" class="export-format-card is-active" data-export-format="telethon" aria-pressed="true">
+          <span class="export-format-icon" aria-hidden="true">T</span>
+          <span class="export-format-copy"><strong>Telethon</strong><small>Пакет для переноса между панелями и совместимыми инструментами</small></span>
+          <span class="export-format-check" aria-hidden="true">✓</span>
+        </button>
+        <button type="button" class="export-format-card" data-export-format="tdata" aria-pressed="false">
+          <span class="export-format-icon export-format-icon-tg" aria-hidden="true">TG</span>
+          <span class="export-format-copy"><strong>TData</strong><small>Резервный формат Holder на основе данных Telegram Desktop</small></span>
+          <span class="export-format-check" aria-hidden="true">✓</span>
+        </button>
+        <button type="button" class="export-format-card" data-export-format="converted" aria-pressed="false" disabled title="Установите и выберите TGConvertor в разделе «Эксперт хранилища»">
+          <span class="export-format-icon" aria-hidden="true">↔</span>
+          <span class="export-format-copy"><strong>Другой клиент</strong><small>Pyrogram, Kurigram или GramJS через TGConvertor</small></span>
+          <span class="export-format-check" aria-hidden="true">✓</span>
+        </button>
+      </div>
+      <select name="format" id="export-format" class="export-native-select" aria-hidden="true" tabindex="-1">
+        <option value="telethon">Telethon (пакет панели)</option>
+        <option value="tdata">TData (резервная копия Holder)</option>
+        <option value="converted">Другой клиент (TGConvertor)</option>
+      </select>
+    </div>
+
+    <div class="export-section export-security">
+      <div class="export-section-title"><span>02</span><div><strong>Защита архива</strong><small>Дополнительное шифрование паролем</small></div></div>
+      <label class="export-password-label" for="export-password">Пароль <span>необязательно</span></label>
+      <input id="export-password" name="password" type="password" autocomplete="new-password"
+             placeholder="Задайте пароль для архива">
+      <p class="export-hint">Если пароль не задан, архив будет создан без дополнительного парольного шифрования.</p>
+    </div>
+
+    <label class="export-mode-field" data-converted-format hidden>
+      <span>Формат целевого клиента</span>
+      <select name="target_format" id="export-converted-format">
+        <option value="pyrogram">Pyrogram</option>
+        <option value="kurigram">Kurigram</option>
+        <option value="gramjs">GramJS</option>
+      </select>
+      <small class="muted">Для Pyrogram и Kurigram требуется Telegram user ID аккаунта.</small>
+    </label>
+
+    <label class="export-mode-field" data-tdata-mode hidden>
+      <span>Режим формирования TData</span>
+      <select name="mode">
+        <option value="single_common">Один общий TData</option>
+        <option value="separate">Отдельный TData на каждый аккаунт</option>
+      </select>
+    </label>
+
+    <div class="export-notice">
+      <span class="export-notice-icon" aria-hidden="true">i</span>
+      <p><strong>Обратите внимание</strong>Архив хранится ограниченное время и доступен только из локальной панели. TData Holder Native предназначен для резервного копирования, а не для прямой подмены Telegram Desktop. TGConvertor переносит данные авторизации, но не кэш чатов и не все метаданные исходной сессии (например, bot flag/API ID).</p>
+    </div>
+
+    <p class="error export-error" id="export-err" role="alert" hidden></p>
+    <div class="export-progress" id="export-progress" hidden>
+      <div class="export-progress-top"><strong id="export-progress-title">Подготовка архива</strong><span class="export-spinner" aria-hidden="true"></span></div>
+      <p id="export-status" role="status" aria-live="polite">Экспорт запускается…</p>
+      <div class="export-progress-track"><span></span></div>
+    </div>
+
+    <footer class="export-actions">
+      <button type="submit" class="export-submit"><span>Создать архив</span><span aria-hidden="true">→</span></button>
+      <button type="button" class="export-cancel" data-export-cancel>Отмена</button>
+    </footer>
+  </form>
+</section>
+
+{% endblock %}

@@ -1,0 +1,34 @@
+{
+  "last_check": 1794431627.7772374,
+  "states": {
+    "tgconvertor": {
+      "id": "tgconvertor",
+      "checked_at": 1794431626,
+      "latest_version": "0.3.0",
+      "release_url": "https://github.com/nazar220160/TGConvertor/releases/tag/v0.3.0",
+      "release_error": null,
+      "error": null,
+      "install_log": "\nERROR: Invalid requirement: '/data/data/com.termux/files/home/.cache/holder/converters/tgconvertor-0.3.0-py3-none-any.whl.download': Expected package name at the start of dependency specifier\n    /data/data/com.termux/files/home/.cache/holder/converters/tgconvertor-0.3.0-py3-none-any.whl.download\n    ^\nHint: It looks like a path. The path does exist. \n\nRuntimeError: Установка wheel завершилась ошибкой: ERROR: Invalid requirement: '/data/data/com.termux/files/home/.cache/holder/converters/tgconvertor-0.3.0-py3-none-any.whl.download': Expected package name at the start of dependency specifier\n    /data/data/com.termux/files/home/.cache/holder/converters/tgconvertor-0.3.0-py3-none-any.whl.download\n    ^\nHint: It looks like a path. The path does exist. \n",
+      "installed_version": "0.3.0",
+      "active_python": "/data/data/com.termux/files/home/.cache/holder/converters/versions/tgconvertor-0.3.0-1794432077648351295/bin/python",
+      "previous_python": null,
+      "installed_at": 1794432092,
+      "wheel_sha256": "2f03f6231b2b0d4f794e1fad06ef54a47f13d4222c57a91df35e3e6c2fdf1fb6"
+    },
+    "opentele2": {
+      "id": "opentele2",
+      "checked_at": 1794431626,
+      "latest_version": "2.0.0",
+      "release_url": "https://github.com/DedInc/opentele2/releases/tag/2.0.0",
+      "release_error": null
+    },
+    "android-teleporter": {
+      "id": "android-teleporter",
+      "checked_at": 1794431626,
+      "latest_version": "1.2.1",
+      "release_url": "https://github.com/batreller/AndroidTelePorter/releases/tag/v1.2.1",
+      "release_error": null
+    }
+  },
+  "selected_converter": "tgconvertor"
+}

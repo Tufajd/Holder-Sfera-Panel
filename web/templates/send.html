@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Отправка сообщения</h1>
+
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if notice %}<p class="notice">{{ notice }}</p>{% endif %}
+{% if warning %}<p class="warn">{{ warning }}</p>{% endif %}
+
+{% if not api_ready %}
+<p class="muted">Отправка недоступна: добавьте TG_API_ID и TG_API_HASH в .env и перезапустите панель.</p>
+{% elif not accounts %}
+<p class="muted">Нет готовых аккаунтов. <a href="/accounts">Добавьте и авторизуйте аккаунт</a>.</p>
+{% else %}
+<form method="post" action="/send" enctype="multipart/form-data" class="stack">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+
+  <label>Аккаунт
+    <select name="account_id" required>
+      {% for a in accounts %}
+      <option value="{{ a.id }}" {% if form.get('account_id') == a.id|string %}selected{% endif %}>
+        {{ a.first_name or a.phone }} · {{ a.phone }}
+      </option>
+      {% endfor %}
+    </select>
+  </label>
+
+  <label>Получатель
+    <input name="target" required placeholder="@username, ID 123456789, +79991234567 или t.me/…"
+           value="{{ form.get('target', '') }}">
+  </label>
+
+  <label>Формат текста
+    <select name="format">
+      <option value="" {% if not form.get('format') %}selected{% endif %}>Без формата</option>
+      <option value="html" {% if form.get('format') == 'html' %}selected{% endif %}>HTML</option>
+      <option value="md" {% if form.get('format') == 'md' %}selected{% endif %}>Markdown</option>
+    </select>
+  </label>
+
+  <label>Текст
+    <textarea name="text" rows="5" maxlength="4096"
+              placeholder="Сообщение или подпись; можно оставить пустым, если есть файл">{{ form.get('text', '') }}</textarea>
+  </label>
+
+  <label>Файл (необязательно, до {{ upload_mb }} МБ)
+    <input type="file" name="file">
+  </label>
+
+  <button type="submit">Отправить</button>
+</form>
+
+<p class="muted small">
+  Одно сообщение с одного аккаунта. Исход «неизвестен» не повторяется автоматически:
+  если связь оборвалась, проверьте чат вручную.
+</p>
+{% endif %}
+
+<h2>Последние отправки</h2>
+{% if recent %}
+<ul class="list">
+  {% for j in recent %}
+  <li>
+    <a href="/logs">
+      <span class="name">{{ j.chat }}</span>
+      <span class="badge {% if j.status == 'succeeded' %}ready{% elif j.status == 'unknown' %}await_code{% elif j.status in ('failed', 'cancelled') %}error{% endif %}">{{ j.label }}</span>
+      {% if j.file_name %}<span class="muted small">{{ j.file_name }}</span>{% endif %}
+      <span class="muted small">{{ j.created_at }}</span>
+      {% if j.file_kind %}<span class="badge">{{ j.file_kind }}</span>{% endif %}
+      {% if j.text %}<span class="muted small">{{ j.text }}</span>{% endif %}
+      {% if j.error %}<span class="error small">{{ j.error }}</span>{% endif %}
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="muted">Ещё ничего не отправляли.</p>
+{% endif %}
+{% endblock %}

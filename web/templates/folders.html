@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Папки</h1>
+
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if notice %}<p class="notice">{{ notice }}</p>{% endif %}
+
+<details class="newfolder" {% if error %}open{% endif %}>
+  <summary>Новая папка</summary>
+  <form method="post" action="/folders" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Название
+      <input name="name" placeholder="Например, Клиенты" required>
+    </label>
+    <label>Эмодзи
+      <input name="emoji" maxlength="8" placeholder="🙂" class="emoji-input">
+    </label>
+    <label>Внутри
+      <select name="parent_id">
+        <option value="">— корень —</option>
+        {% for f in flat %}<option value="{{ f.id }}">{{ f.label }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">Создать</button>
+  </form>
+</details>
+
+{% macro acc_row(a) %}
+{% set real_name = ((a.first_name or "") ~ " " ~ (a.last_name or ""))|trim %}
+<li class="drow"{% if a.custom_color %} style="border-left: 3px solid {{ a.custom_color }}"{% endif %}>
+  <a class="drow-main" href="/accounts/{{ a.id }}">
+    {% if a.avatar_path %}
+    <img class="avatar small" src="/accounts/{{ a.id }}/avatar?v={{ a.updated_at }}" alt="">
+    {% else %}
+    <span class="avatar placeholder small">?</span>
+    {% endif %}
+    <span class="name">{% if a.custom_emoji %}{{ a.custom_emoji }} {% endif %}{{ a.custom_name or real_name or a.phone }}</span>
+    {% set st = states[a.id] %}<span class="badge {{ st.status }}{% if st.quarantine %} quarantine{% endif %}" data-acc-badge="{{ a.id }}">{{ st.label }}</span>
+    <span class="muted small">{{ a.phone }}{% if a.username %} · @{{ a.username }}{% endif %}</span>
+  </a>
+  {% if sync_available %}
+  <div class="drow-act">
+    <form method="post" action="/accounts/{{ a.id }}/sync" class="inline" data-ajax="toast">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="mini secondary" type="submit">Проверить</button>
+    </form>
+    <form method="post" action="/accounts/{{ a.id }}/spam" class="inline" data-ajax="toast">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="mini secondary" type="submit">@SpamBot</button>
+    </form>
+  </div>
+  {% endif %}
+</li>
+{% endmacro %}
+
+{% macro fold(key, emoji, title, count) %}
+<div class="fold-head-wrap">
+  <button type="button" class="fold-head" aria-expanded="false" aria-controls="drawer-{{ key }}" data-fold-toggle="{{ key }}">
+    {% if emoji %}<span class="folder-emoji">{{ emoji }}</span>{% endif %}
+    <span class="name">{{ title }}</span>
+    <span class="count">{{ count }}</span>
+  </button>
+</div>
+{% endmacro %}
+
+{% macro node(item) %}
+{% set own = members.get(item.id, []) %}
+<li class="fold" data-fold="{{ item.id }}">
+  {{ fold(item.id, item.emoji, item.name, counts.get(item.id, 0)) }}
+  <div class="drawer" id="drawer-{{ item.id }}">
+    <div class="drawer-in">
+      <div class="canvas">
+        {% if own %}
+        <ul class="dlist">{% for a in own %}{{ acc_row(a) }}{% endfor %}</ul>
+        {% elif not item.children %}
+        <p class="muted small">В этой папке пока нет аккаунтов.</p>
+        {% endif %}
+        {% if item.children %}
+        <ul class="tree">{% for child in item.children %}{{ node(child) }}{% endfor %}</ul>
+        {% endif %}
+        <details class="fedit">
+          <summary>Изменить папку</summary>
+          <form method="post" action="/folders/{{ item.id }}/edit" class="stack">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <label>Название
+              <input name="name" value="{{ item.name }}" required>
+            </label>
+            <label>Эмодзи
+              <input name="emoji" value="{{ item.emoji or '' }}" maxlength="8" placeholder="🙂" class="emoji-input">
+            </label>
+            <label>Внутри
+              <select name="parent_id">
+                <option value="">— корень —</option>
+                {% for f in flat if f.id not in blocked[item.id] %}
+                <option value="{{ f.id }}" {% if f.id == item.parent_id %}selected{% endif %}>{{ f.label }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <button type="submit">Сохранить</button>
+          </form>
+          <form method="post" action="/folders/{{ item.id }}/delete" class="inline"
+                data-confirm="Удалить «{{ item.name }}» вместе с вложенными?">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button class="danger" type="submit">Удалить папку</button>
+          </form>
+        </details>
+      </div>
+    </div>
+  </div>
+</li>
+{% endmacro %}
+
+<ul class="tree root">
+  <li class="fold" data-fold="none">
+    {{ fold("none", "", "Без папки", unfiled) }}
+    <div class="drawer" id="drawer-none">
+      <div class="drawer-in">
+        <div class="canvas">
+          {% if loose %}
+          <ul class="dlist">{% for a in loose %}{{ acc_row(a) }}{% endfor %}</ul>
+          {% else %}
+          <p class="muted small">Все аккаунты разложены по папкам.</p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </li>
+  {% for item in tree %}{{ node(item) }}{% endfor %}
+</ul>
+
+{% if not tree %}<p class="muted">Своих папок пока нет.</p>{% endif %}
+
+<p class="muted small">Вложенность до {{ max_depth }} уровней. Всего аккаунтов: {{ total }}. Аккаунты переносятся пачкой на странице «Аккаунты»: отметьте галочками и выберите папку.</p>
+{% endblock %}

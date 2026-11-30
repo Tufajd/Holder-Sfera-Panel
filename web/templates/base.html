@@ -1,0 +1,138 @@
+<!doctype html>
+{% import "_folder_tree.html" as folder_tree %}
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="robots" content="noindex, nofollow">
+<meta name="csrf-token" content="{{ csrf }}">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23888'/%3E%3C/svg%3E">
+<title>{% block title %}Holder Sfera{% endblock %}</title>
+<script>(function(){try{if(sessionStorage.getItem('holder.enter')==='1'){sessionStorage.removeItem('holder.enter');document.documentElement.classList.add('enter-dash');}}catch(e){}})();</script>
+<script>(function(){try{var d=document.documentElement,t=localStorage.getItem('holder.theme');if(t&&t!=='system'){d.setAttribute('data-theme',t);if(t==='seed'){var v=JSON.parse(localStorage.getItem('holder.palette')||'{}');for(var k in v){d.style.setProperty(k,v[k]);}}}}catch(e){}})();</script>
+<link rel="stylesheet" href="/static/style.css?v={{ asset_v('style.css') }}">
+<script>document.documentElement.className += " js";</script>
+<script src="/static/app.js?v={{ asset_v('app.js') }}" defer></script>
+<script src="/static/converters.js?v={{ asset_v('converters.js') }}" defer></script>
+</head>
+<body class="app page-{{ page }}" data-layout="app" data-page="{{ page }}" data-role="{{ 'admin' if viewer_admin else 'guest' }}" data-caps='{{ guest_policy|tojson }}'>
+<header class="top">
+  <span class="brand">Holder Sfera</span>
+  <span class="role-chip {{ 'admin' if viewer_admin else 'guest' }}" title="{{ 'Устройство панели' if viewer_admin else 'Гостевой доступ' }}">{{ 'админ' if viewer_admin else 'гость' }}</span>
+  <nav id="nav">
+    <span class="nav-ink" aria-hidden="true"></span>
+    <a href="/" data-page="board" class="{{ 'on' if page == 'board' else '' }}">Обзор</a>
+    <a href="/accounts" data-page="accounts" class="{{ 'on' if page == 'accounts' else '' }}">Аккаунты</a>
+    <a href="/folders" data-page="folders" class="{{ 'on' if page == 'folders' else '' }}">Папки</a>
+    <a href="/send" data-page="send" class="{{ 'on' if page == 'send' else '' }}">Отправка</a>
+    <a href="/settings" data-page="settings" class="{{ 'on' if page == 'settings' else '' }}">Настройки</a>
+    {% if viewer_admin or guest_policy.logs %}<a href="/logs" data-page="logs" class="{{ 'on' if page == 'logs' else '' }}">Журнал</a>{% endif %}
+    {% if viewer_admin %}<a href="/diagnostics" data-page="diagnostics" class="{{ 'on' if page == 'diagnostics' else '' }}">Диагностика</a>{% endif %}
+    {% if viewer_admin %}<a href="/expert" data-page="expert" class="{{ 'on' if page == 'expert' else '' }}">Эксперт</a>{% endif %}
+  </nav>
+  <form method="post" action="/logout" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="link" type="submit">Выйти</button>
+  </form>
+</header>
+{% if not viewer_admin %}
+<div class="ro-bar{{ '' if guest_readonly else ' soft' }}" id="ro-bar"{% if not guest_readonly %} hidden{% endif %}>
+  <span class="ro-dot" aria-hidden="true"></span>
+  <span id="ro-text">{{ 'Только чтение: изменения недоступны' if guest_readonly else 'Гостевой доступ' }}</span>
+</div>
+{% endif %}
+<details class="sidenav">
+  <summary>Папки</summary>
+  {% if sidebar_tree %}
+  {{ folder_tree.nodes(sidebar_tree) }}
+  {% else %}
+  <p class="muted small">Папок пока нет. <a href="/folders">Создать</a></p>
+  {% endif %}
+</details>
+<div id="notice-slot">{% if integrity_notice %}
+  <div class="notice-bar" role="alert">
+    <span>Файл базы изменялся вне панели. Данные в безопасности, но проверь, что это сделал ты.</span>
+    <form method="post" action="/integrity/ack" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="mini secondary" type="submit">Понятно</button>
+    </form>
+  </div>{% endif %}</div>
+<main id="view">
+{% block content %}{% endblock %}
+</main>
+<footer>© Holder Sfera · локальная панель · только 127.0.0.1</footer>
+
+<template id="add-choice-tpl">
+  <h3>Как добавить аккаунт?</h3>
+  <div class="choices">
+    <a class="button" href="/accounts/new" data-modal-close>Телефон</a>
+    <button type="button" data-open-import>Telethon Session</button>
+    <button type="button" data-open-tdata>TData</button>
+    <button type="button" class="link" data-modal-close>Отмена</button>
+  </div>
+</template>
+
+<template id="import-tpl">
+  <h3>Импорт Telethon-сессии</h3>
+  <div class="seg imp-tabs" role="tablist">
+    <button type="button" class="seg-btn on" role="tab" aria-selected="true" data-imp-tab="string">Строка сессии</button>
+    <button type="button" class="seg-btn" role="tab" aria-selected="false" data-imp-tab="file">Файл сессии</button>
+  </div>
+  <form class="stack imp-form" data-imp="string" data-no-spa method="post" action="/api/accounts/import/telethon/string" novalidate>
+    <label>Строка сессии
+      <textarea name="session" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" required></textarea>
+    </label>
+    <label>API ID <input name="api_id" inputmode="numeric" autocomplete="off" placeholder="необязательно"></label>
+    <label>API Hash <input name="api_hash" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="необязательно"></label>
+    <p class="error imp-err" role="alert" hidden></p>
+    <button type="submit">Импортировать сессию</button>
+  </form>
+  <form class="stack imp-form" data-imp="file" data-no-spa method="post" action="/api/accounts/import/telethon/file" enctype="multipart/form-data" hidden novalidate>
+    <label>Файл сессии
+      <input type="file" name="file" accept=".session,.sqlite,.db" required>
+    </label>
+    <label>API ID <input name="api_id" inputmode="numeric" autocomplete="off" placeholder="необязательно"></label>
+    <label>API Hash <input name="api_hash" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="необязательно"></label>
+    <p class="muted small">До 10 МБ. Файл проверяется и сразу удаляется, обратно не отдаётся.</p>
+    <p class="error imp-err" role="alert" hidden></p>
+    <button type="submit">Импортировать сессию</button>
+  </form>
+  <div class="actions">
+    <button type="button" class="link" data-open-add-choice>Назад</button>
+    <button type="button" class="link" data-modal-close>Закрыть</button>
+  </div>
+</template>
+
+<template id="tdata-tpl">
+  <h3>Импорт из TData <span class="badge">Beta</span></h3>
+  <form class="stack imp-form" data-tdata data-no-spa method="post" action="/api/accounts/import/tdata" enctype="multipart/form-data" novalidate>
+    <label data-tdata-drop>Архив TData
+      <input type="file" name="file" accept=".zip,.tar.gz,.tgz,application/zip,application/gzip" required>
+    </label>
+    <p class="muted small tdata-file" hidden></p>
+    <label>Локальный пароль от Telegram Desktop
+      <input name="local_passcode" type="password" autocomplete="off" placeholder="необязательно">
+    </label>
+    <label>API ID <input name="api_id" inputmode="numeric" autocomplete="off" placeholder="необязательно"></label>
+    <label>API Hash <input name="api_hash" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="необязательно"></label>
+    <label class="switch-line">
+      <input type="checkbox" name="dry_run" value="1">
+      <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+      <span class="switch-text"><b>Только диагностика</b><small>Проверить архив, ничего не импортировать.</small></span>
+    </label>
+    <p class="muted small">До 200 МБ, <code>.zip</code> или <code>.tar.gz</code>. Сначала архив разбирается без сети, затем вы выбираете аккаунты. Архив удаляется после анализа.</p>
+    <p class="error imp-err" role="alert" hidden></p>
+    <p class="muted small imp-status" role="status" hidden></p>
+    <button type="submit">Анализировать архив</button>
+  </form>
+  <div class="tdata-select" hidden></div>
+  <div class="actions">
+    <button type="button" class="link" data-open-add-choice>Назад</button>
+    <button type="button" class="link" data-modal-close>Закрыть</button>
+  </div>
+</template>
+</body>
+</html>

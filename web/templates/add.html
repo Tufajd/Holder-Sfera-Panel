@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Добавить аккаунт</h1>
+<p class="muted small">Номер в международном формате. Код придёт в Telegram, а не по SMS.</p>
+
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<form method="post" action="/accounts/new" class="stack">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Номер
+    <input type="tel" name="phone" placeholder="+79991234567" autofocus required>
+  </label>
+  <button type="submit">Отправить код</button>
+</form>
+
+<p class="muted small">Ничего не происходит само: запрос к Telegram уйдёт только после нажатия.</p>
+
+<hr class="sep">
+<h2>Или импорт готовой сессии</h2>
+<p class="muted small">Telethon: строка или файл <code>.session</code>. TData: архив из Telegram Desktop. Код и пароль не нужны.</p>
+<p>
+  <button type="button" class="secondary" data-open-import>Импорт Telethon-сессии</button>
+  <button type="button" class="secondary" data-open-tdata>Импорт TData</button>
+</p>
+{% endblock %}

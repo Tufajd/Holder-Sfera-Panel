@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Диагностика</h1>
+<p class="muted small">Holder Sfera <strong>v{{ app_version }}</strong> · парсер TData <strong>{{ parser_version }}</strong> · только локальные данные</p>
+
+<div class="seg diag-tabs" role="tablist">
+  <button type="button" class="seg-btn on" data-diag-tab="overview" role="tab" aria-selected="true">Обзор</button>
+  <button type="button" class="seg-btn" data-diag-tab="problems" role="tab" aria-selected="false">Проблемы</button>
+  <button type="button" class="seg-btn" data-diag-tab="imports" role="tab" aria-selected="false">Импорты</button>
+  <button type="button" class="seg-btn" data-diag-tab="errors" role="tab" aria-selected="false">Ошибки</button>
+  <button type="button" class="seg-btn" data-diag-tab="metrics" role="tab" aria-selected="false">Метрики</button>
+  <button type="button" class="seg-btn" data-diag-tab="maintenance" role="tab" aria-selected="false">Обслуживание</button>
+</div>
+
+<section class="diag-panel" data-diag-panel="overview">
+  <div class="grid">
+    <a class="card glass state-tile {{ overview.problems.severity }}" href="/diagnostics" data-live="problems">
+      <div class="k">Проблемы</div>
+      <div class="v {{ 'ok' if overview.problems.severity == 'ok' else ('warn' if overview.problems.severity == 'warning' else 'error') }}">{{ overview.problems.label }}</div>
+      <div class="muted small">всего {{ overview.problems.total }} · critical {{ overview.problems.critical }}</div>
+    </a>
+    <div class="card glass">
+      <div class="k">Импорты за сутки</div>
+      <div class="v">{{ overview.imports_today }}</div>
+      <div class="muted small">события импорта</div>
+    </div>
+    <div class="card glass">
+      <div class="k">Очередь</div>
+      <div class="v">{{ overview.queue.get('queued', 0) }} / {{ overview.queue.get('running', 0) }}</div>
+      <div class="muted small">в очереди / идёт</div>
+    </div>
+    <div class="card glass">
+      <div class="k">Синхронизация</div>
+      {% if overview.sync.last_sync %}
+      <div class="v {{ 'ok' if overview.sync.last_sync.status == 'succeeded' else 'warn' }}">{{ overview.sync.last_sync.status }}</div>
+      <div class="muted small">ок {{ overview.sync.last_sync.accounts_ok }}, ошибок {{ overview.sync.last_sync.accounts_failed }}</div>
+      {% else %}
+      <div class="v muted">ещё не было</div>
+      {% endif %}
+    </div>
+    <div class="card glass">
+      <div class="k">База / WAL</div>
+      <div class="v">{{ ((overview.size.db_size_bytes or 0) // 1048576) }} / {{ ((overview.size.wal_size_bytes or 0) // 1024) }}</div>
+      <div class="muted small">МБ / КБ</div>
+    </div>
+    <div class="card glass">
+      <div class="k">Аптайм</div>
+      <div class="v">{{ overview.uptime_seconds // 3600 }} ч</div>
+      <div class="muted small">версия парсера {{ overview.parser_version }}</div>
+    </div>
+  </div>
+  <div class="actions">
+    <a class="button secondary" href="/api/diagnostics/report?format=json">Скачать отчёт JSON</a>
+    <a class="button secondary" href="/api/diagnostics/report?format=csv">Скачать отчёт CSV</a>
+  </div>
+  <p class="muted small">Отчёт обезличен, но проверьте его перед публикацией.</p>
+</section>
+
+<section class="diag-panel" data-diag-panel="problems" hidden>
+  {% if problems %}
+  <div class="log-filter-row">
+    <label>Тяжесть
+      <select data-problem-severity>
+        <option value="">все</option>
+        <option value="critical">critical</option>
+        <option value="warning">warning</option>
+      </select>
+    </label>
+    <label class="switch-line">
+      <input type="checkbox" data-problem-active checked>
+      <span class="switch-text"><b>Только активные</b></span>
+    </label>
+    <label>Поиск
+      <input type="search" data-problem-search placeholder="ключ, привязка, описание">
+    </label>
+  </div>
+  <div class="glass table-box">
+    <table class="log">
+      <thead><tr><th>Тяжесть</th><th>Проблема</th><th>Привязка</th><th>Описание</th><th></th></tr></thead>
+      <tbody id="diag-problems-body">
+      {% for p in problems %}
+      <tr data-problem="{{ p.uid }}" data-severity="{{ p.severity }}" data-muted="{{ 1 if p.muted else 0 }}" data-text="{{ (p.title ~ ' ' ~ p.key ~ ' ' ~ p.subject_label ~ ' ' ~ p.detail)|lower }}" class="{{ 'muted-row' if p.muted else '' }}">
+        <td><span class="lvl {{ 'error' if p.severity == 'critical' else 'warn' }}">{{ p.severity }}</span></td>
+        <td>{{ p.title }}<div class="muted small">{{ p.key }}</div></td>
+        <td>{% if p.account_id %}<a href="/accounts/{{ p.account_id }}">{{ p.subject_label }}</a>{% else %}{{ p.subject_label }}{% endif %}</td>
+        <td class="muted small">{{ p.detail }}</td>
+        <td>
+          {% if p.muted %}
+          <button type="button" class="mini secondary" data-unmute="{{ p.uid }}">Вернуть</button>
+          {% else %}
+          <button type="button" class="mini secondary" data-mute="{{ p.uid }}">Скрыть</button>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Активных проблем нет.</p>
+  {% endif %}
+</section>
+
+<section class="diag-panel" data-diag-panel="imports" hidden>
+  <div class="glass table-box">
+    <table class="log">
+      <thead><tr><th>Job</th><th>Статус</th><th>Найдено</th><th>Добавлено</th><th>Ошибок</th><th>Парсер</th><th>Обновлён</th></tr></thead>
+      <tbody>
+      {% for item in imports %}
+      <tr>
+        <td><code>{{ item.job[:8] }}</code>{% if item.preview_id %}<div class="muted small">preview {{ item.preview_id[:8] }}</div>{% endif %}</td>
+        <td><span class="lvl {{ 'error' if item.status == 'failed' else ('warn' if item.errors else 'info') }}">{{ item.status }}</span></td>
+        <td>{{ item.total }}</td>
+        <td>{{ item.added }}</td>
+        <td>{{ item.errors|length }}</td>
+        <td class="muted small">{{ item.parser_version or '—' }}</td>
+        <td class="muted small">{{ item.updated }}</td>
+      </tr>
+      {% else %}
+      <tr><td class="muted" colspan="7">Импортов пока не было.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="diag-panel" data-diag-panel="errors" hidden>
+  <div class="glass table-box">
+    <table class="log">
+      <thead><tr><th>Код</th><th>Раз</th><th>Последний</th><th>Раздел</th><th>Деталь</th></tr></thead>
+      <tbody>
+      {% for item in errors %}
+      <tr>
+        <td><code>{{ item.error_code }}</code></td>
+        <td>{{ item.count }}</td>
+        <td class="muted small">{{ item.last }}</td>
+        <td>{{ item.section or '—' }}</td>
+        <td class="muted small">{{ item.detail }}</td>
+      </tr>
+      {% else %}
+      <tr><td class="muted" colspan="5">Ошибок нет.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="diag-panel" data-diag-panel="metrics" hidden>
+  <div class="seg" role="tablist">
+    <button type="button" class="seg-btn on" data-metric-period="24h">24 ч</button>
+    <button type="button" class="seg-btn" data-metric-period="7d">7 дней</button>
+    <button type="button" class="seg-btn" data-metric-period="30d">30 дней</button>
+  </div>
+  <div class="glass table-box" id="diag-metrics-box">
+    <p class="muted small">Нажмите период, чтобы загрузить метрики.</p>
+  </div>
+</section>
+
+<section class="diag-panel" data-diag-panel="maintenance" hidden>
+  <div class="grid">
+    <div class="card glass"><div class="k">Размер БД</div><div class="v">{{ ((maintenance.db_size_bytes or 0) // 1048576) }} МБ</div></div>
+    <div class="card glass"><div class="k">WAL</div><div class="v">{{ ((maintenance.wal_size_bytes or 0) // 1024) }} КБ</div></div>
+    <div class="card glass"><div class="k">Свободные страницы</div><div class="v">{{ maintenance.free_pages_pct or 0 }}%</div></div>
+    <div class="card glass"><div class="k">Включено</div><div class="v">{{ 'да' if maintenance.enabled else 'нет' }}</div></div>
+  </div>
+  <div class="glass table-box">
+    <table class="log">
+      <tr><td>Последний запуск</td><td>{{ maintenance.last_run or '—' }}</td></tr>
+      <tr><td>WAL checkpoint</td><td>{{ maintenance.last_wal or '—' }}</td></tr>
+      <tr><td>VACUUM</td><td>{{ maintenance.last_vacuum or '—' }}</td></tr>
+      <tr><td>Бэкап</td><td>{{ maintenance.last_backup or '—' }}</td></tr>
+      <tr><td>Результат</td><td>{{ maintenance.last_result or '—' }}</td></tr>
+    </table>
+  </div>
+  <div class="actions">
+    <button type="button" class="button" id="maintenance-run">Обслужить сейчас</button>
+  </div>
+  <p class="muted small" id="maintenance-result" role="status"></p>
+</section>
+
+
+{% endblock %}

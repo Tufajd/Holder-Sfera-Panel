@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Эксперт хранилища · Holder Sfera{% endblock %}
+{% block content %}
+<section class="expert-hero">
+  <div class="expert-hero-copy">
+    <p class="eyebrow">HOLDER SFERA <span>/</span> STORAGE CONTROL</p>
+    <h1>Эксперт хранилища</h1>
+    <p>Управление форматами, совместимостью и внешними конвертерами в одном месте.</p>
+    <div class="expert-hero-tags">
+      <span><i></i> Локальная панель</span>
+      <span>4 движка в каталоге</span>
+    </div>
+  </div>
+  <div class="expert-hero-action">
+    <div class="expert-sync-mark" aria-hidden="true">
+      <svg viewBox="0 0 48 48" fill="none"><path d="M38 17A15 15 0 0 0 11 13l-3 4m0 0v-8m0 8h8M10 31a15 15 0 0 0 27 4l3-4m0 0v8m0-8h-8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <button type="button" class="expert-check-button" id="converter-check">Проверить обновления <span aria-hidden="true">↗</span></button>
+    <span class="expert-cooldown" id="converter-cooldown">Проверка GitHub не выполнялась</span>
+  </div>
+</section>
+
+<section class="expert-environment">
+  <div class="expert-env-icon" aria-hidden="true">⌘</div>
+  <div><strong>Среда выполнения</strong><span id="converter-platform" aria-live="polite">Определение платформы…</span></div>
+  <span class="expert-env-state"><i></i> Локально</span>
+</section>
+
+<div class="expert-catalog-heading">
+  <div><p class="eyebrow">CONVERTER CATALOG</p><h2>Доступные движки</h2></div>
+  <span>01 — 04</span>
+</div>
+<div class="converter-grid" id="converter-grid" aria-live="polite">
+  <div class="panel converter-loading">Загрузка каталога конвертеров…</div>
+</div>
+<section class="converter-install-progress" id="converter-install-progress" hidden aria-live="polite">
+  <div class="converter-install-top"><strong id="converter-install-title">Установка конвертера</strong><span id="converter-install-percent">0%</span></div>
+  <p id="converter-install-message">Подготовка…</p>
+  <div class="converter-install-track"><span id="converter-install-bar"></span></div>
+  <details id="converter-install-log" hidden><summary>Журнал установки</summary><pre id="converter-install-log-text"></pre></details>
+</section>
+
+<section class="expert-integrity-note">
+  <div class="expert-note-symbol" aria-hidden="true">i</div>
+  <div>
+    <h2>Совместимость и безопасность обновлений</h2>
+    <p>Проверка обращается к официальным GitHub Releases. Если GitHub недоступен, это не считается отсутствием обновления. Установка внешних пакетов требует проверки контрольной суммы, совместимости с платформой и интеграционного теста адаптера.</p>
+    <p class="small" id="converter-check-result">TGConvertor устанавливается в отдельное окружение Termux и не меняет зависимости самой панели. OpenTele2 и AndroidTelePorter подключаются отдельными этапами.</p>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Обзор</h1>
+
+{% if not api_configured %}
+<div class="glass warn-box">
+  <p class="warn small">
+    Telegram API не настроен: добавьте <code>TG_API_ID</code> и <code>TG_API_HASH</code> в <code>.env</code>
+    и перезапустите панель. Пока работают только папки и журнал.
+  </p>
+</div>
+{% endif %}
+
+<div class="grid" data-live="cards">
+  <a class="card glass state-tile {{ problems.severity }}" href="/diagnostics" data-live="problems" aria-label="{{ problems.label }}">
+    <div class="k">Состояние</div>
+    <div class="v {{ 'ok' if problems.severity == 'ok' else ('warn' if problems.severity == 'warning' else 'error') }}">{{ problems.label }}</div>
+    <div class="muted small">
+      {% if problems.critical %}критических: {{ problems.critical }}{% elif problems.warning %}предупреждений: {{ problems.warning }}{% else %}нажмите, чтобы открыть диагностику{% endif %}
+    </div>
+  </a>
+  <div class="card glass">
+    <div class="k">Ядро</div>
+    <div class="v ok">работает</div>
+    <div class="muted small">pid {{ pid }}</div>
+  </div>
+  <div class="card glass">
+    <div class="k">Сеть</div>
+    <div class="v">{{ net_mode }}</div>
+    <div class="muted small">{{ net_label }}</div>
+    {% if net_check %}
+    <div class="{{ 'ok' if net_check.ok else 'error' }} small">
+      {{ 'онлайн' if net_check.ok else 'офлайн' }} · проверено {{ net_check.seconds }} с
+    </div>
+    {% else %}
+    <div class="muted small">не проверено</div>
+    {% endif %}
+  </div>
+  <div class="card glass">
+    <div class="k">Аккаунты</div>
+    <div class="v">{{ stats.ready }} / {{ stats.total }}</div>
+    <div class="muted small">готовы / всего</div>
+    {% if stats.limited %}<div class="warn small">ограничены: {{ stats.limited }}</div>{% endif %}
+  </div>
+  <div class="card glass">
+    <div class="k">Синхронизация</div>
+    {% if last_sync %}
+    <div class="v {{ 'ok' if last_sync.status == 'succeeded' else 'warn' }}">{{ last_sync.status }}</div>
+    <div class="muted small">
+      {{ (last_sync.finished_at or last_sync.started_at)[11:19] }} · ок {{ last_sync.accounts_ok }}, ошибок {{ last_sync.accounts_failed }}
+    </div>
+    {% else %}
+    <div class="v muted">ещё не было</div>
+    {% endif %}
+    <div class="muted small">
+      {% if sync_paused %}<span class="warn">остановлена</span>
+        {% if sync_interrupted %}· проход прерван{% elif sync_left is not none %}· осталось {{ sync_left // 60 }} мин {{ sync_left % 60 }} с{% endif %}
+      {% elif sync_busy %}<span class="running">идёт проверка</span>
+      {% elif next_sync_at %}следующая <span data-countdown="{{ next_sync_at }}">—</span>
+      {% elif sync_enabled %}каждые {{ sync_interval }} мин
+      {% elif sync_available %}фон выключен
+      {% else %}недоступна{% endif %}
+    </div>
+  </div>
+  <div class="card glass">
+    <div class="k">Хранилище</div>
+    <div class="v ok">открыто</div>
+    <div class="muted small">ключ в памяти, сессии зашифрованы</div>
+  </div>
+</div>
+
+<h2>Состояние фермы</h2>
+<div class="glass heat-box" data-live="heat">
+  {% if heat %}
+  <div class="heat" role="list">
+    {% for c in heat %}{% if c.kind == 'next' %}<a class="cell next" role="listitem" href="/accounts" data-tip="{{ c.tip }}" aria-label="{{ c.tip }}">+{{ c.rest }}</a>{% else %}<a class="cell lvl-{{ c.level }}{% if c.quarantine %} q{% endif %}" role="listitem" href="/accounts/{{ c.id }}" data-tip="{{ c.tip }}" aria-label="{{ c.tip|replace('\n', ', ') }}"></a>{% endif %}{% endfor %}
+  </div>
+  <p class="legend small muted">
+    <span class="cell lvl-ok"></span> ok
+    <span class="cell lvl-warn"></span> risk
+    <span class="cell lvl-orange"></span> дата регистрации не определена
+    <span class="cell lvl-err"></span> banned
+    <span class="cell lvl-err q"></span> карантин
+    <span class="cell lvl-idle"></span> unauthorized
+  </p>
+  {% else %}
+  <p class="muted">Аккаунтов пока нет.</p>
+  {% endif %}
+</div>
+
+<h2>Аккаунты</h2>
+<div data-live="accounts">
+{% if accounts %}
+<ul class="list">
+  {% for a in accounts %}
+  {% set real_name = ((a.first_name or "") ~ " " ~ (a.last_name or ""))|trim %}
+  <li{% if a.custom_color %} style="border-left: 4px solid {{ a.custom_color }}"{% endif %}>
+    <a href="/accounts/{{ a.id }}">
+      {% if a.avatar_path %}
+      <img class="avatar small" src="/accounts/{{ a.id }}/avatar?v={{ a.updated_at }}" alt="">
+      {% else %}
+      <span class="avatar placeholder small">?</span>
+      {% endif %}
+      <span class="name">{% if a.custom_emoji %}{{ a.custom_emoji }} {% endif %}{{ a.custom_name or real_name or a.phone }}</span>
+      {% set st = states[a.id] %}<span class="badge {{ st.status }}{% if st.quarantine %} quarantine{% endif %}" data-acc-badge="{{ a.id }}">{{ st.label }}</span>
+      {% if a.custom_tag %}<span class="badge">{{ a.custom_tag }}</span>{% endif %}
+      {% if a.username %}<span class="muted small">@{{ a.username }}</span>{% endif %}
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% set rest = accounts_total - preview_limit %}
+{% if rest > 0 %}
+{% set n10 = rest % 10 %}{% set n100 = rest % 100 %}
+{% set word = 'аккаунт' if (n10 == 1 and n100 != 11) else ('аккаунта' if (n10 in (2, 3, 4) and n100 not in (12, 13, 14)) else 'аккаунтов') %}
+<p class="more"><a href="/accounts">И еще {{ rest }} {{ word }}</a></p>
+{% endif %}
+{% else %}
+<p class="muted">Пока ни одного аккаунта.</p>
+{% endif %}
+</div>
+
+<div class="actions" data-live="actions">
+  <a class="button" href="/accounts/new" data-add-account>Добавить аккаунт</a>
+  {% if sync_available %}
+  <form method="post" action="/sync/run" class="inline" data-ajax="sync">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="secondary" type="submit" {% if sync_busy %}disabled{% endif %}>Синхронизировать сейчас</button>
+  </form>
+  {% endif %}
+  {% if sync_can_pause %}
+  <button type="button" class="secondary {{ 'resume' if sync_paused else 'danger' }}" data-sync-toggle
+          data-state="{{ 'paused' if sync_paused else ('busy' if sync_busy else 'timer') }}">
+    {% if sync_paused %}Продолжить синхронизацию{% elif sync_busy %}Остановить синхронизацию{% else %}Остановить таймер{% endif %}
+  </button>
+  {% endif %}
+</div>
+
+<h2>Последние события</h2>
+<div class="glass table-box" data-live="events">
+  <table class="log">
+    {% for row in events %}
+    <tr>
+      <td class="muted">{{ row.ts[11:19] }}</td>
+      <td><span class="lvl {{ row.level }}">{{ row.level }}</span></td>
+      <td>{{ row.event }}{% if row.meta %} <span class="muted small">{{ row.meta }}</span>{% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td class="muted">пусто</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

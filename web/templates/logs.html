@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Журнал</h1>
+<p class="muted small">Коды, пароли, сессии и секреты прокси сюда не попадают.</p>
+
+<form method="get" action="/logs" class="stack log-filter">
+  <div class="log-filter-row">
+    <label>Уровень
+      <select name="level">
+        <option value="">все</option>
+        {% for value in ('debug', 'info', 'warn', 'error') %}
+        <option value="{{ value }}" {{ 'selected' if filters.level == value }}>{{ value }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Событие
+      <select name="event">
+        <option value="">все</option>
+        {% for value, label in events %}
+        <option value="{{ value }}" {{ 'selected' if filters.event == value }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Аккаунт
+      <input name="account" value="{{ filters.account_id or '' }}" inputmode="numeric" placeholder="id">
+    </label>
+    <label>Период
+      <select name="days">
+        {% for value, label in ((1, 'за сутки'), (7, 'за 7 дней'), (30, 'за 30 дней'), (90, 'за 90 дней'), (365, 'за год')) %}
+        <option value="{{ value }}" {{ 'selected' if filters.days == value }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </div>
+  <label>Поиск по событию или meta
+    <input name="q" value="{{ filters.query }}" placeholder="например, PEER_FLOOD">
+  </label>
+  <div class="actions">
+    <button type="submit">Показать</button>
+    <a class="button secondary" href="/logs">Сбросить</a>
+    <a class="button secondary" href="/logs/export?format=csv{% if filter_qs %}&{{ filter_qs }}{% endif %}" download>CSV</a>
+    <a class="button secondary" href="/logs/export?format=json{% if filter_qs %}&{{ filter_qs }}{% endif %}" download>JSON</a>
+  </div>
+</form>
+
+<p class="muted small">Найдено: {{ total }}. Показаны последние {{ rows|length }}.</p>
+
+<div class="table-box">
+<table class="log">
+  <tr><th>время</th><th>уровень</th><th>событие</th></tr>
+  {% for row in rows %}
+  <tr>
+    <td class="muted">{{ row.ts }}</td>
+    <td><span class="lvl {{ row.level }}">{{ row.level }}</span></td>
+    <td>
+      <span>{{ row.label }}</span>
+      {% if row.account_id %}<a class="muted small" href="/accounts/{{ row.account_id }}">#{{ row.account_id }}</a>{% endif %}
+      {% if row.label != row.event %}<span class="muted small">{{ row.event }}</span>{% endif %}
+      {% if row.meta %}<div class="muted small">{{ row.meta }}</div>{% endif %}
+    </td>
+  </tr>
+  {% else %}
+  <tr><td class="muted">пусто</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% endblock %}
