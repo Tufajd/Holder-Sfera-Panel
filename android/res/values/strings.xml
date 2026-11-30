@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Holder Sfera</string>
+    <string name="status_text">Панель не запущена.\nЗапустите бэкенд в Termux и нажмите «Обновить».</string>
+    <string name="btn_refresh">Обновить</string>
+    <string name="btn_start">Запустить</string>
+    <string name="start_sent">Команда запуска отправлена</string>
+    <string name="start_manual">Запустите вручную: bash scripts/run-panel.sh</string>
+</resources>
