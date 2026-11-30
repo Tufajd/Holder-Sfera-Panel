@@ -839,6 +839,7 @@ html{scroll-behavior:smooth}
   .actions[data-live="actions"]>.inline button,.actions[data-live="actions"]>a.button,.actions[data-live="actions"]>button{width:100%}
   .account-head{flex-wrap:wrap}
   .account-menu{margin-left:0}
+  .account-menu .menu-body{left:0;right:auto;min-width:0;width:min(260px,calc(100vw - 32px));max-width:calc(100vw - 32px)}
   main>table.log{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
   .bulk{left:0;right:0}
   .modal{width:calc(100vw - 24px)}
