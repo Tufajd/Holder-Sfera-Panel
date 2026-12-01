@@ -1,9 +1,11 @@
 package com.tufajd.holdersfera
 
+import android.Manifest
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -14,6 +16,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.biometric.BiometricManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -75,6 +78,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -163,6 +167,10 @@ class SettingsActivity : ComponentActivity() {
                     initial = initial,
                     version = versionName(),
                     packageName = packageName,
+                    initialNotify = prefs.getBoolean("notify_events", true),
+                    initialLock = prefs.getBoolean("biometric_lock", false),
+                    onToggleNotify = { enabled -> setNotify(enabled) },
+                    onToggleLock = { enabled -> setLock(enabled) },
                     onSave = { draft ->
                         persist(draft)
                         Toast.makeText(this@SettingsActivity, "Сохранено, перезапуск…", Toast.LENGTH_SHORT).show()
@@ -192,6 +200,25 @@ class SettingsActivity : ComponentActivity() {
             normalizeDir(draft.dir)?.let { editor.putString("data_root", it) }
         }
         editor.commit()
+    }
+
+    private fun setNotify(enabled: Boolean) {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putBoolean("notify_events", enabled)
+            .apply()
+        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 91)
+        }
+    }
+
+    private fun setLock(enabled: Boolean) {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putBoolean("biometric_lock", enabled)
+            .apply()
+        toast(if (enabled) "Блокировка включена" else "Блокировка выключена")
     }
 
     private fun normalizeDir(path: String): String? {
@@ -378,6 +405,10 @@ private fun SettingsScreen(
     initial: SettingsDraft,
     version: String,
     packageName: String,
+    initialNotify: Boolean,
+    initialLock: Boolean,
+    onToggleNotify: (Boolean) -> Unit,
+    onToggleLock: (Boolean) -> Unit,
     onSave: (SettingsDraft) -> Unit,
     onCreateDirs: (String) -> Unit,
     onOpenExports: (String) -> Unit,
@@ -469,7 +500,15 @@ private fun SettingsScreen(
                 when (index) {
                     0 -> ConnectionTab(state)
                     1 -> StorageTab(state, onCreateDirs, onOpenExports)
-                    else -> AboutTab(version, packageName, onReset)
+                    else -> AboutTab(
+                        version = version,
+                        packageName = packageName,
+                        initialNotify = initialNotify,
+                        initialLock = initialLock,
+                        onToggleNotify = onToggleNotify,
+                        onToggleLock = onToggleLock,
+                        onReset = onReset,
+                    )
                 }
             }
         }
@@ -703,8 +742,25 @@ private fun ExportsRow(state: SettingsState) {
 }
 
 @Composable
-private fun AboutTab(version: String, packageName: String, onReset: () -> Unit) {
+private fun AboutTab(
+    version: String,
+    packageName: String,
+    initialNotify: Boolean,
+    initialLock: Boolean,
+    onToggleNotify: (Boolean) -> Unit,
+    onToggleLock: (Boolean) -> Unit,
+    onReset: () -> Unit,
+) {
     var confirmReset by remember { mutableStateOf(false) }
+    var notify by remember { mutableStateOf(initialNotify) }
+    var lock by remember { mutableStateOf(initialLock) }
+    val context = LocalContext.current
+    val canAuth = remember(context) {
+        BiometricManager.from(context).canAuthenticate(
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+        ) == BiometricManager.BIOMETRIC_SUCCESS
+    }
     Column(
         Modifier
             .fillMaxSize()
@@ -732,6 +788,46 @@ private fun AboutTab(version: String, packageName: String, onReset: () -> Unit) 
                 headlineContent = { Text("Стек") },
                 supportingContent = { Text("Jetpack Compose · Material 3") },
                 leadingContent = { Icon(Icons.Filled.Check, contentDescription = null) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+        }
+
+        SectionCard("Уведомления и защита") {
+            ListItem(
+                headlineContent = { Text("Уведомления о событиях") },
+                supportingContent = {
+                    Text("Бан, недействительная сессия, критические проблемы")
+                },
+                trailingContent = {
+                    Switch(
+                        checked = notify,
+                        onCheckedChange = {
+                            notify = it
+                            onToggleNotify(it)
+                        },
+                    )
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+            HorizontalDivider()
+            ListItem(
+                headlineContent = { Text("Блокировка входом") },
+                supportingContent = {
+                    Text(
+                        if (canAuth) "Биометрия или PIN при запуске"
+                        else "На устройстве не настроена биометрия или PIN",
+                    )
+                },
+                trailingContent = {
+                    Switch(
+                        checked = lock,
+                        enabled = canAuth,
+                        onCheckedChange = {
+                            lock = it
+                            onToggleLock(it)
+                        },
+                    )
+                },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
         }

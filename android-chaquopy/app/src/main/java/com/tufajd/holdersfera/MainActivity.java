@@ -1,16 +1,17 @@
 package com.tufajd.holdersfera;
 
-import android.app.Activity;
+import android.Manifest;
 import android.app.DownloadManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.util.Base64;
 import android.util.Log;
@@ -32,20 +33,21 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.chaquo.python.Python;
-import com.chaquo.python.android.AndroidPlatform;
+import androidx.biometric.BiometricManager;
+import androidx.biometric.BiometricPrompt;
+import androidx.core.content.ContextCompat;
+import androidx.fragment.app.FragmentActivity;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.ByteArrayOutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
+import java.util.concurrent.Executor;
 
-public class MainActivity extends Activity {
+public class MainActivity extends FragmentActivity {
 
     private static final String TAG = "HolderSfera";
     private static final String PREFS = "holder";
@@ -53,9 +55,18 @@ public class MainActivity extends Activity {
     private static final String DATA_ROOT = "/sdcard/holder";
     private static final int FILE_CHOOSER_REQ = 1001;
     private static final int STORAGE_REQ = 2001;
+    private static final int NOTIF_REQ = 3001;
+
+    private static final String SSE_HOOK =
+            "(function(){if(window.__holderNativeHooked){return;}window.__holderNativeHooked=true;"
+                    + "window.addEventListener('holder:panel-event',function(e){try{var d=e.detail||{};"
+                    + "var p=d.data||{};HolderApp.onPanelEvent(String(d.event||''),Number(p.id||0),"
+                    + "String(p.status||''),String(p.label||''),Number(p.total||0),"
+                    + "Number(p.critical||0),String(p.severity||''));}catch(err){}},false);})();";
 
     private WebView webView;
     private LinearLayout status;
+    private LinearLayout lockView;
     private TextView statusText;
     private Button statusButton;
     private boolean errored;
@@ -68,6 +79,7 @@ public class MainActivity extends Activity {
     private String backendUrl = "http://127.0.0.1:" + DEFAULT_PORT;
     private String dataDir = DATA_ROOT;
     private ValueCallback<Uri[]> filePathCallback;
+    private boolean prompting;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -75,6 +87,12 @@ public class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptCookie(true);
         readConnectionPrefs();
         buildUi();
+        HolderService.ensureChannels(this);
+        handleIncomingIntent(getIntent());
+        requestNotificationPermission();
+        if (lockEnabled()) {
+            showLock();
+        }
         if (externalMode) {
             loadExternal();
         } else if (!needsStorage() || hasStorageAccess()) {
@@ -82,6 +100,13 @@ public class MainActivity extends Activity {
         } else {
             showStoragePermission();
         }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIncomingIntent(intent);
     }
 
     @Override
@@ -161,6 +186,7 @@ public class MainActivity extends Activity {
                 if (!errored) {
                     hideStatus();
                 }
+                view.evaluateJavascript(SSE_HOOK, null);
             }
 
             @Override
@@ -221,7 +247,34 @@ public class MainActivity extends Activity {
         gearParams.setMargins(0, 0, dp(12), dp(12));
         root.addView(gear, gearParams);
 
+        lockView = buildLockOverlay();
+        root.addView(lockView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         setContentView(root);
+    }
+
+    private LinearLayout buildLockOverlay() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setBackgroundColor(Color.WHITE);
+        box.setPadding(64, 64, 64, 64);
+        box.setVisibility(View.GONE);
+
+        TextView title = new TextView(this);
+        title.setText("Holder Sfera заблокирован");
+        title.setTextColor(Color.DKGRAY);
+        title.setTextSize(20f);
+        title.setGravity(Gravity.CENTER);
+        box.addView(title);
+
+        Button unlock = new Button(this);
+        unlock.setText("Разблокировать");
+        unlock.setOnClickListener(v -> promptUnlock());
+        box.addView(unlock);
+
+        return box;
     }
 
     private int dp(int value) {
@@ -308,23 +361,10 @@ public class MainActivity extends Activity {
         }
         starting = true;
         showStatus("Запуск Holder Sfera…", null, null);
+        HolderService.start(this);
         new Thread(() -> {
             try {
-                File appDir = extractBackend();
-                File dataRoot = new File(dataDir);
-                if (!dataRoot.exists() && !dataRoot.mkdirs()) {
-                    throw new IOException("не удалось создать " + dataDir);
-                }
-                if (!Python.isStarted()) {
-                    Python.start(new AndroidPlatform(getApplicationContext()));
-                }
-                Python py = Python.getInstance();
-                py.getModule("bootstrap").callAttr(
-                        "start",
-                        appDir.getAbsolutePath(),
-                        dataRoot.getAbsolutePath(),
-                        getFilesDir().getAbsolutePath(),
-                        backendPort);
+                Backend.ensureStarted(getApplicationContext());
                 boolean up = waitForServer(90000);
                 if (up) {
                     started = true;
@@ -371,82 +411,6 @@ public class MainActivity extends Activity {
             }
         }
         return false;
-    }
-
-    private File extractBackend() throws IOException {
-        File target = new File(getFilesDir(), "holder-app");
-        long stamp = 0;
-        try {
-            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
-            stamp = info.lastUpdateTime;
-        } catch (Exception ignored) {
-        }
-        File marker = new File(target, ".version");
-        if (marker.exists()) {
-            String have = readFile(marker).trim();
-            if (String.valueOf(stamp).equals(have)) {
-                return target;
-            }
-        }
-        deleteRecursive(target);
-        target.mkdirs();
-        copyAssetDir("holder-app", target);
-        try (OutputStream out = new FileOutputStream(marker)) {
-            out.write(String.valueOf(stamp).getBytes(StandardCharsets.UTF_8));
-        }
-        return target;
-    }
-
-    private void copyAssetDir(String assetPath, File out) throws IOException {
-        String[] children = getAssets().list(assetPath);
-        if (children == null) {
-            return;
-        }
-        if (children.length == 0) {
-            File parent = out.getParentFile();
-            if (parent != null) {
-                parent.mkdirs();
-            }
-            try (InputStream in = getAssets().open(assetPath);
-                 OutputStream os = new FileOutputStream(out)) {
-                byte[] buf = new byte[16384];
-                int n;
-                while ((n = in.read(buf)) > 0) {
-                    os.write(buf, 0, n);
-                }
-            }
-            return;
-        }
-        out.mkdirs();
-        for (String child : children) {
-            copyAssetDir(assetPath + "/" + child, new File(out, child));
-        }
-    }
-
-    private static String readFile(File file) {
-        try (InputStream in = new java.io.FileInputStream(file);
-             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                out.write(buf, 0, n);
-            }
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            return "";
-        }
-    }
-
-    private static void deleteRecursive(File file) {
-        if (file.isDirectory()) {
-            File[] kids = file.listFiles();
-            if (kids != null) {
-                for (File kid : kids) {
-                    deleteRecursive(kid);
-                }
-            }
-        }
-        file.delete();
     }
 
     private void downloadFile(String url, String userAgent, String contentDisposition, String mimeType) {
@@ -534,6 +498,161 @@ public class MainActivity extends Activity {
         return out;
     }
 
+    private void handleIncomingIntent(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        Uri uri = null;
+        String action = intent.getAction();
+        if (Intent.ACTION_SEND.equals(action)) {
+            uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        } else if (Intent.ACTION_VIEW.equals(action)) {
+            uri = intent.getData();
+        }
+        if (uri != null) {
+            importShared(uri);
+        }
+    }
+
+    private void importShared(Uri uri) {
+        new Thread(() -> {
+            try {
+                String name = displayName(uri);
+                if (name == null || name.trim().isEmpty()) {
+                    name = "import-" + System.currentTimeMillis();
+                }
+                String lower = name.toLowerCase();
+                if (!lower.endsWith(".holder") && !lower.endsWith(".session")
+                        && !lower.endsWith(".zip") && !lower.endsWith(".sqlite")
+                        && !lower.endsWith(".db")) {
+                    throw new IOException("поддерживаются .holder, .session, .zip, .sqlite, .db");
+                }
+                File dir = new File(dataDir, "imports");
+                if (!dir.exists() && !dir.mkdirs()) {
+                    throw new IOException("не удалось создать " + dir);
+                }
+                File out = uniqueFile(dir, safeName(name));
+                if (!copyUri(uri, out)) {
+                    throw new IOException("не удалось прочитать файл");
+                }
+                final String saved = out.getAbsolutePath();
+                runOnUiThread(() -> Toast.makeText(MainActivity.this,
+                        "Добавлено в imports: " + new File(saved).getName(),
+                        Toast.LENGTH_LONG).show());
+            } catch (Exception e) {
+                Log.w(TAG, "import failed", e);
+                final String message = e.getMessage();
+                runOnUiThread(() -> Toast.makeText(MainActivity.this,
+                        "Импорт не удался: " + message, Toast.LENGTH_LONG).show());
+            }
+        }, "holder-import").start();
+    }
+
+    private boolean copyUri(Uri uri, File out) {
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             OutputStream os = new FileOutputStream(out)) {
+            if (in == null) {
+                return false;
+            }
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                os.write(buf, 0, n);
+            }
+            return true;
+        } catch (Exception e) {
+            Log.w(TAG, "copyUri failed", e);
+            out.delete();
+            return false;
+        }
+    }
+
+    private String displayName(Uri uri) {
+        String name = null;
+        if (uri == null) {
+            return null;
+        }
+        if ("content".equals(uri.getScheme())) {
+            try (Cursor cursor = getContentResolver().query(uri,
+                    new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    name = cursor.getString(0);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        if (name == null || name.trim().isEmpty()) {
+            name = uri.getLastPathSegment();
+        }
+        return name;
+    }
+
+    private boolean lockEnabled() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("biometric_lock", false);
+    }
+
+    private boolean canAuthenticate() {
+        int allowed = BiometricManager.Authenticators.BIOMETRIC_WEAK
+                | BiometricManager.Authenticators.DEVICE_CREDENTIAL;
+        return BiometricManager.from(this).canAuthenticate(allowed)
+                == BiometricManager.BIOMETRIC_SUCCESS;
+    }
+
+    private void showLock() {
+        if (lockView == null) {
+            return;
+        }
+        lockView.setVisibility(View.VISIBLE);
+        lockView.post(this::promptUnlock);
+    }
+
+    private void promptUnlock() {
+        if (prompting || isFinishing()) {
+            return;
+        }
+        if (!canAuthenticate()) {
+            if (lockView != null) {
+                lockView.setVisibility(View.GONE);
+            }
+            return;
+        }
+        prompting = true;
+        Executor executor = ContextCompat.getMainExecutor(this);
+        BiometricPrompt prompt = new BiometricPrompt(this, executor,
+                new BiometricPrompt.AuthenticationCallback() {
+                    @Override
+                    public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                        runOnUiThread(() -> {
+                            prompting = false;
+                            if (lockView != null) {
+                                lockView.setVisibility(View.GONE);
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void onAuthenticationError(int errorCode, CharSequence errString) {
+                        runOnUiThread(() -> prompting = false);
+                    }
+                });
+        int allowed = BiometricManager.Authenticators.BIOMETRIC_WEAK
+                | BiometricManager.Authenticators.DEVICE_CREDENTIAL;
+        BiometricPrompt.PromptInfo info = new BiometricPrompt.PromptInfo.Builder()
+                .setTitle("Вход в Holder Sfera")
+                .setSubtitle("Подтвердите личность")
+                .setAllowedAuthenticators(allowed)
+                .build();
+        prompt.authenticate(info);
+    }
+
+    private void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIF_REQ);
+        }
+    }
+
     public class DownloadBridge {
         @JavascriptInterface
         public void saveBase64(String name, String mime, String data) {
@@ -554,6 +673,13 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> Toast.makeText(MainActivity.this,
                         "Не удалось сохранить файл", Toast.LENGTH_LONG).show());
             }
+        }
+
+        @JavascriptInterface
+        public void onPanelEvent(String event, int id, String status, String label,
+                                 int total, int critical, String severity) {
+            HolderService.handlePanelEvent(MainActivity.this, event, id, status, label,
+                    total, critical, severity);
         }
     }
 
@@ -605,6 +731,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (lockView != null && lockView.getVisibility() == View.VISIBLE) {
+            finish();
+            return;
+        }
         if (webView != null && webView.canGoBack()) {
             webView.goBack();
         } else {

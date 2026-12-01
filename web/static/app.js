@@ -1258,6 +1258,7 @@
       var message;
       try { message = JSON.parse(event.data); } catch (e) { return; }
       var item = message.data || {};
+      try { window.dispatchEvent(new CustomEvent('holder:panel-event', { detail: { event: 'account.status_changed', data: item } })); } catch (e) { /* вне WebView */ }
       var badges = {};
       badges[item.id] = item;
       patchBadges(badges);
@@ -1296,7 +1297,9 @@
     source.addEventListener('problems.changed', function (event) {
       var message;
       try { message = JSON.parse(event.data); } catch (e) { return; }
-      updateProblemTiles(message.data || {});
+      var problems = message.data || {};
+      try { window.dispatchEvent(new CustomEvent('holder:panel-event', { detail: { event: 'problems.changed', data: problems } })); } catch (e) { /* вне WebView */ }
+      updateProblemTiles(problems);
       refreshDiagnosticsProblems();
     });
     source.addEventListener('access.forbidden', blockAccess);
