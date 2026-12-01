@@ -4,7 +4,6 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -12,7 +11,9 @@ import android.os.Looper
 import android.provider.DocumentsContract
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -26,7 +27,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,10 +38,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -58,8 +61,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -76,10 +82,13 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -89,6 +98,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -106,9 +116,40 @@ private data class SettingsDraft(
     val dir: String,
 )
 
+@Stable
+private class SettingsState(
+    tab: Int,
+    embedded: Boolean,
+    port: String,
+    url: String,
+    dir: String,
+) {
+    var tab by mutableStateOf(tab)
+    var embedded by mutableStateOf(embedded)
+    var port by mutableStateOf(port)
+    var url by mutableStateOf(url)
+    var dir by mutableStateOf(dir)
+
+    companion object {
+        val Saver: Saver<SettingsState, Any> = listSaver(
+            save = { listOf(it.tab, it.embedded, it.port, it.url, it.dir) },
+            restore = {
+                SettingsState(
+                    tab = it[0] as Int,
+                    embedded = it[1] as Boolean,
+                    port = it[2] as String,
+                    url = it[3] as String,
+                    dir = it[4] as String,
+                )
+            },
+        )
+    }
+}
+
 class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         val initial = SettingsDraft(
             embedded = prefs.getString("mode", "embedded") != "external",
@@ -254,11 +295,13 @@ class SettingsActivity : ComponentActivity() {
 private fun HolderTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val context = LocalContext.current
-    val scheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dark -> dynamicDarkColorScheme(context)
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> dynamicLightColorScheme(context)
-        dark -> DarkScheme
-        else -> LightScheme
+    val scheme = remember(dark, context) {
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dark -> dynamicDarkColorScheme(context)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> dynamicLightColorScheme(context)
+            dark -> DarkScheme
+            else -> LightScheme
+        }
     }
     MaterialTheme(colorScheme = scheme, content = content)
 }
@@ -309,6 +352,27 @@ private val DarkScheme = darkColorScheme(
     outlineVariant = Color(0xFF45464F),
 )
 
+private fun validate(draft: SettingsDraft): String? {
+    return when {
+        draft.embedded && draft.port.toIntOrNull()?.let { it in 1..65535 } != true ->
+            "Порт: число от 1 до 65535"
+        draft.embedded && !draft.dir.trim().startsWith("/") ->
+            "Каталог — абсолютный путь, например $DEFAULT_DATA"
+        !draft.embedded && draft.url.isBlank() ->
+            "Укажите адрес панели"
+        else -> null
+    }
+}
+
+private fun targetUrl(embedded: Boolean, port: String, url: String): String {
+    return when {
+        embedded -> "http://127.0.0.1:${port.ifBlank { DEFAULT_PORT.toString() }}"
+        url.isBlank() -> "адрес не задан"
+        url.startsWith("http://") || url.startsWith("https://") -> url
+        else -> "http://$url"
+    }
+}
+
 @Composable
 private fun SettingsScreen(
     initial: SettingsDraft,
@@ -320,29 +384,21 @@ private fun SettingsScreen(
     onReset: () -> Unit,
     onBack: () -> Unit,
 ) {
-    var tab by rememberSaveable { mutableStateOf(0) }
-    var embedded by rememberSaveable { mutableStateOf(initial.embedded) }
-    var port by rememberSaveable { mutableStateOf(initial.port) }
-    var url by rememberSaveable { mutableStateOf(initial.url) }
-    var dir by rememberSaveable { mutableStateOf(initial.dir) }
-
+    val state = rememberSaveable(saver = SettingsState.Saver) {
+        SettingsState(0, initial.embedded, initial.port, initial.url, initial.dir)
+    }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
+    BackHandler { if (state.tab != 0) state.tab = 0 else onBack() }
+
     fun applyChanges() {
-        val error = when {
-            embedded && port.toIntOrNull()?.let { it in 1..65535 } != true ->
-                "Порт: число от 1 до 65535"
-            embedded && !dir.trim().startsWith("/") ->
-                "Каталог — абсолютный путь, например $DEFAULT_DATA"
-            !embedded && url.isBlank() ->
-                "Укажите адрес панели"
-            else -> null
-        }
+        val draft = SettingsDraft(state.embedded, state.port.trim(), state.url.trim(), state.dir.trim())
+        val error = validate(draft)
         if (error != null) {
             scope.launch { snackbar.showSnackbar(error) }
         } else {
-            onSave(SettingsDraft(embedded, port.trim(), url.trim(), dir.trim()))
+            onSave(draft)
         }
     }
 
@@ -362,20 +418,20 @@ private fun SettingsScreen(
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 NavigationBarItem(
-                    selected = tab == 0,
-                    onClick = { tab = 0 },
+                    selected = state.tab == 0,
+                    onClick = { state.tab = 0 },
                     icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
                     label = { Text("Подключение") },
                 )
                 NavigationBarItem(
-                    selected = tab == 1,
-                    onClick = { tab = 1 },
+                    selected = state.tab == 1,
+                    onClick = { state.tab = 1 },
                     icon = { Icon(Icons.Filled.List, contentDescription = null) },
                     label = { Text("Хранилище") },
                 )
                 NavigationBarItem(
-                    selected = tab == 2,
-                    onClick = { tab = 2 },
+                    selected = state.tab == 2,
+                    onClick = { state.tab = 2 },
                     icon = { Icon(Icons.Filled.Info, contentDescription = null) },
                     label = { Text("О приложении") },
                 )
@@ -385,50 +441,35 @@ private fun SettingsScreen(
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .imePadding(),
         ) {
             HeroHeader("Настройки", "Holder Sfera", onBack)
             AnimatedContent(
-                targetState = tab,
+                targetState = state.tab,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
                 transitionSpec = {
                     val forward = targetState > initialState
                     val enter = if (forward) {
-                        slideInHorizontally(tween(280)) { it / 6 }
+                        slideInHorizontally(tween(220)) { it / 10 }
                     } else {
-                        slideInHorizontally(tween(280)) { -it / 6 }
+                        slideInHorizontally(tween(220)) { -it / 10 }
                     }
                     val exit = if (forward) {
-                        slideOutHorizontally(tween(200)) { -it / 6 }
+                        slideOutHorizontally(tween(160)) { -it / 10 }
                     } else {
-                        slideOutHorizontally(tween(200)) { it / 6 }
+                        slideOutHorizontally(tween(160)) { it / 10 }
                     }
-                    (enter + fadeIn(tween(240))) togetherWith (exit + fadeOut(tween(160)))
+                    (enter + fadeIn(tween(200))) togetherWith (exit + fadeOut(tween(140)))
                 },
                 label = "settings-tab",
             ) { index ->
                 when (index) {
-                    0 -> ConnectionTab(
-                        embedded = embedded,
-                        onEmbeddedChange = { embedded = it },
-                        port = port,
-                        onPortChange = { port = it },
-                        url = url,
-                        onUrlChange = { url = it },
-                    )
-                    1 -> StorageTab(
-                        dir = dir,
-                        onDirChange = { dir = it },
-                        onCreateDirs = { onCreateDirs(dir) },
-                        onOpenExports = { onOpenExports(dir) },
-                    )
-                    else -> AboutTab(
-                        version = version,
-                        packageName = packageName,
-                        onReset = onReset,
-                    )
+                    0 -> ConnectionTab(state)
+                    1 -> StorageTab(state, onCreateDirs, onOpenExports)
+                    else -> AboutTab(version, packageName, onReset)
                 }
             }
         }
@@ -438,11 +479,15 @@ private fun SettingsScreen(
 @Composable
 private fun HeroHeader(title: String, subtitle: String, onBack: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val brush = remember(scheme.primaryContainer, scheme.tertiaryContainer) {
+        Brush.linearGradient(listOf(scheme.primaryContainer, scheme.tertiaryContainer))
+    }
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
-            .background(Brush.linearGradient(listOf(scheme.primaryContainer, scheme.tertiaryContainer)))
+            .background(brush)
+            .statusBarsPadding()
             .padding(start = 8.dp, top = 6.dp, end = 8.dp, bottom = 24.dp),
     ) {
         IconButton(onClick = onBack) {
@@ -470,20 +515,7 @@ private fun HeroHeader(title: String, subtitle: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ConnectionTab(
-    embedded: Boolean,
-    onEmbeddedChange: (Boolean) -> Unit,
-    port: String,
-    onPortChange: (String) -> Unit,
-    url: String,
-    onUrlChange: (String) -> Unit,
-) {
-    val target = when {
-        embedded -> "http://127.0.0.1:${port.ifBlank { DEFAULT_PORT.toString() }}"
-        url.isBlank() -> "адрес не задан"
-        url.startsWith("http://") || url.startsWith("https://") -> url
-        else -> "http://$url"
-    }
+private fun ConnectionTab(state: SettingsState) {
     Column(
         Modifier
             .fillMaxSize()
@@ -492,76 +524,93 @@ private fun ConnectionTab(
             .padding(bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ModeCard(
-                selected = embedded,
-                title = "Встроенный",
-                subtitle = "Бэкенд на телефоне",
-                icon = Icons.Filled.Settings,
-                onClick = { onEmbeddedChange(true) },
-                modifier = Modifier.weight(1f),
-            )
-            ModeCard(
-                selected = !embedded,
-                title = "Внешняя",
-                subtitle = "Готовая панель",
-                icon = Icons.Filled.Share,
-                onClick = { onEmbeddedChange(false) },
-                modifier = Modifier.weight(1f),
-            )
-        }
-
+        ModeRow(state)
         AnimatedVisibility(
-            visible = embedded,
-            enter = fadeIn(tween(200)) + expandVertically(tween(220)),
-            exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
+            visible = state.embedded,
+            enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+            exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
         ) {
-            OutlinedTextField(
-                value = port,
-                onValueChange = { value ->
-                    if (value.length <= 5 && value.all { it.isDigit() }) {
-                        onPortChange(value)
-                    }
-                },
-                label = { Text("Порт встроенного сервера") },
-                leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            PortField(state)
         }
-
         AnimatedVisibility(
-            visible = !embedded,
-            enter = fadeIn(tween(200)) + expandVertically(tween(220)),
-            exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
+            visible = !state.embedded,
+            enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+            exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
         ) {
-            OutlinedTextField(
-                value = url,
-                onValueChange = onUrlChange,
-                label = { Text("Адрес панели") },
-                placeholder = { Text("http://192.168.1.10:4433") },
-                leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            UrlField(state)
         }
-
-        TargetCard(target)
+        TargetCard(state)
     }
 }
 
 @Composable
+private fun ModeRow(state: SettingsState) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ModeCard(
+            selected = state.embedded,
+            title = "Встроенный",
+            subtitle = "Бэкенд на телефоне",
+            icon = Icons.Filled.Settings,
+            onClick = { state.embedded = true },
+            modifier = Modifier.weight(1f),
+        )
+        ModeCard(
+            selected = !state.embedded,
+            title = "Внешняя",
+            subtitle = "Готовая панель",
+            icon = Icons.Filled.Share,
+            onClick = { state.embedded = false },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun PortField(state: SettingsState) {
+    val invalid = state.port.isNotEmpty() &&
+        state.port.toIntOrNull()?.let { it in 1..65535 } != true
+    OutlinedTextField(
+        value = state.port,
+        onValueChange = { value ->
+            if (value.length <= 5 && value.all { it.isDigit() }) {
+                state.port = value
+            }
+        },
+        label = { Text("Порт встроенного сервера") },
+        leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+        singleLine = true,
+        isError = invalid,
+        supportingText = {
+            Text(if (invalid) "Число от 1 до 65535" else "Слушается на 127.0.0.1")
+        },
+        shape = RoundedCornerShape(16.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun UrlField(state: SettingsState) {
+    OutlinedTextField(
+        value = state.url,
+        onValueChange = { state.url = it },
+        label = { Text("Адрес панели") },
+        placeholder = { Text("http://192.168.1.10:4433") },
+        leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        supportingText = { Text("Полный адрес работающей панели") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
 private fun StorageTab(
-    dir: String,
-    onDirChange: (String) -> Unit,
-    onCreateDirs: () -> Unit,
-    onOpenExports: () -> Unit,
+    state: SettingsState,
+    onCreateDirs: (String) -> Unit,
+    onOpenExports: (String) -> Unit,
 ) {
-    val trimmed = dir.trim().trimEnd('/')
     Column(
         Modifier
             .fillMaxSize()
@@ -571,24 +620,15 @@ private fun StorageTab(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         SectionCard("Каталог проекта") {
-            OutlinedTextField(
-                value = dir,
-                onValueChange = onDirChange,
-                label = { Text("Путь") },
-                leadingIcon = { Icon(Icons.Filled.List, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            DirField(state)
             Spacer(Modifier.height(12.dp))
-            PathRow(icon = Icons.Filled.List, label = "Экспорты", value = "$trimmed/exports")
+            ExportsRow(state)
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onCreateDirs, modifier = Modifier.weight(1f)) {
+                OutlinedButton(onClick = { onCreateDirs(state.dir) }, modifier = Modifier.weight(1f)) {
                     Text("Создать каталоги")
                 }
-                OutlinedButton(onClick = onOpenExports, modifier = Modifier.weight(1f)) {
+                OutlinedButton(onClick = { onOpenExports(state.dir) }, modifier = Modifier.weight(1f)) {
                     Text("Открыть экспорты")
                 }
             }
@@ -606,6 +646,61 @@ private fun StorageTab(
 }
 
 @Composable
+private fun DirField(state: SettingsState) {
+    val mono = remember(MaterialTheme.typography) {
+        MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+    }
+    val invalid = state.dir.trim().isNotEmpty() && !state.dir.trim().startsWith("/")
+    OutlinedTextField(
+        value = state.dir,
+        onValueChange = { state.dir = it },
+        label = { Text("Путь") },
+        leadingIcon = { Icon(Icons.Filled.List, contentDescription = null) },
+        singleLine = true,
+        isError = invalid,
+        supportingText = {
+            Text(if (invalid) "Абсолютный путь, например $DEFAULT_DATA" else "База, сессии и экспорты")
+        },
+        shape = RoundedCornerShape(16.dp),
+        textStyle = mono,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun ExportsRow(state: SettingsState) {
+    val scheme = MaterialTheme.colorScheme
+    val mono = remember(MaterialTheme.typography) {
+        MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+    }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = scheme.surfaceVariant.copy(alpha = 0.6f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Share, contentDescription = null, tint = scheme.onSurfaceVariant)
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(
+                    "Экспорты",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+                Text(
+                    state.dir.trim().trimEnd('/') + "/exports",
+                    style = mono,
+                    color = scheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun AboutTab(version: String, packageName: String, onReset: () -> Unit) {
     var confirmReset by remember { mutableStateOf(false) }
     Column(
@@ -617,9 +712,26 @@ private fun AboutTab(version: String, packageName: String, onReset: () -> Unit) 
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         SectionCard("Сборка") {
-            InfoRow(Icons.Filled.Info, "Версия", version)
-            InfoRow(Icons.Filled.Info, "Пакет", packageName)
-            InfoRow(Icons.Filled.Settings, "Стек", "Jetpack Compose · Material 3")
+            ListItem(
+                headlineContent = { Text("Версия") },
+                supportingContent = { Text(version) },
+                leadingContent = { Icon(Icons.Filled.Info, contentDescription = null) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+            HorizontalDivider()
+            ListItem(
+                headlineContent = { Text("Пакет") },
+                supportingContent = { Text(packageName) },
+                leadingContent = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+            HorizontalDivider()
+            ListItem(
+                headlineContent = { Text("Стек") },
+                supportingContent = { Text("Jetpack Compose · Material 3") },
+                leadingContent = { Icon(Icons.Filled.Check, contentDescription = null) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
         }
 
         SectionCard("Сброс") {
@@ -687,7 +799,7 @@ private fun ModeCard(
     Card(
         modifier = modifier
             .height(156.dp)
-            .clickable(onClick = onClick),
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = container),
         border = BorderStroke(if (selected) 2.dp else 1.dp, borderColor),
@@ -731,8 +843,9 @@ private fun ModeCard(
 }
 
 @Composable
-private fun TargetCard(target: String) {
+private fun TargetCard(state: SettingsState) {
     val scheme = MaterialTheme.colorScheme
+    val target = targetUrl(state.embedded, state.port, state.url)
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = scheme.secondaryContainer,
@@ -756,66 +869,6 @@ private fun TargetCard(target: String) {
                     color = scheme.onSecondaryContainer,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun PathRow(icon: ImageVector, label: String, value: String) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = scheme.surfaceVariant.copy(alpha = 0.6f),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, contentDescription = null, tint = scheme.onSurfaceVariant)
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant,
-                )
-                Text(
-                    value,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    color = scheme.onSurface,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun InfoRow(icon: ImageVector, label: String, value: String) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(14.dp))
-        Column {
-            Text(
-                label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
         }
     }
 }

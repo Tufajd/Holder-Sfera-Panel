@@ -45,8 +45,8 @@ android {
         applicationId = "com.tufajd.holdersfera"
         minSdk = 24
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.0-beta-b7"
+        versionCode = 8
+        versionName = "1.0-beta-b8"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -115,4 +115,5 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("androidx.profileinstaller:profileinstaller:1.3.1")
 }

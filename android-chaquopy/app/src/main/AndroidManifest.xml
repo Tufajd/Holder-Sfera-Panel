@@ -29,6 +29,7 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="Настройки"
+            android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout" />
     </application>
 </manifest>
