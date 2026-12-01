@@ -250,8 +250,9 @@ class GateActivity : ComponentActivity() {
                 val json = JSONObject(HubBridge.ping())
                 val ok = json.optBoolean("ok") && json.optBoolean("main_sig_ok", true)
                 val api = json.optInt("api", 0)
+                val core = json.optBoolean("core_available", false)
                 val version = json.optString("hub_version", "")
-                if (ok && api >= 1) {
+                if (ok && api >= 1 && core) {
                     runOnUiThread {
                         state.value = GateState.READY
                         message.value = "Ядро на связи"
@@ -263,10 +264,18 @@ class GateActivity : ComponentActivity() {
                         }
                     }
                 } else {
-                    val error = json.optString("error", "hub_unreachable")
+                    val error = if (ok && api >= 1 && !core) {
+                        "core_unavailable"
+                    } else {
+                        json.optString("error", "hub_unreachable")
+                    }
                     runOnUiThread {
                         state.value = GateState.ERROR
-                        message.value = "Ядро не отвечает"
+                        message.value = if (error == "core_unavailable") {
+                            "Нативное ядро не загрузилось"
+                        } else {
+                            "Ядро не отвечает"
+                        }
                         detail.value = friendlyError(error)
                         busy.value = false
                     }
@@ -341,6 +350,7 @@ class GateActivity : ComponentActivity() {
             "empty_json" -> "Ядро вернуло пустой JSON"
             "panel_not_found" -> "Ядро не видит панель"
             "caller_not_allowed" -> "Панель не прошла проверку подписи"
+            "core_unavailable" -> "Переустановите ядро или проверьте ABI устройства"
             else -> code
         }
     }
