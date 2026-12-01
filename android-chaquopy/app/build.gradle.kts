@@ -43,8 +43,8 @@ android {
         applicationId = "com.tufajd.holdersfera"
         minSdk = 24
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.0-beta-b3"
+        versionCode = 4
+        versionName = "1.0-beta-b4"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -89,4 +89,9 @@ chaquopy {
             install("httpx>=0.27,<1")
         }
     }
+}
+
+dependencies {
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("com.google.android.material:material:1.12.0")
 }

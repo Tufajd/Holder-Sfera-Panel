@@ -66,6 +66,7 @@ public class MainActivity extends Activity {
     private boolean loaded;
     private int backendPort = DEFAULT_PORT;
     private String backendUrl = "http://127.0.0.1:" + DEFAULT_PORT;
+    private String dataDir = DATA_ROOT;
     private ValueCallback<Uri[]> filePathCallback;
 
     @Override
@@ -76,7 +77,7 @@ public class MainActivity extends Activity {
         buildUi();
         if (externalMode) {
             loadExternal();
-        } else if (hasStorageAccess()) {
+        } else if (!needsStorage() || hasStorageAccess()) {
             startServerAndLoad();
         } else {
             showStoragePermission();
@@ -90,7 +91,7 @@ public class MainActivity extends Activity {
             if (!loaded) {
                 loadExternal();
             }
-        } else if (!started && hasStorageAccess()) {
+        } else if (!started && (!needsStorage() || hasStorageAccess())) {
             startServerAndLoad();
         }
     }
@@ -100,6 +101,10 @@ public class MainActivity extends Activity {
         externalMode = "external".equals(p.getString("mode", "embedded"));
         backendPort = p.getInt("port", DEFAULT_PORT);
         String url = p.getString("url", "");
+        String dir = p.getString("data_root", DATA_ROOT);
+        if (dir != null && dir.trim().startsWith("/") && dir.trim().length() > 1) {
+            dataDir = stripSlash(dir.trim());
+        }
         if (externalMode && url != null && !url.trim().isEmpty()) {
             backendUrl = url.trim();
         } else {
@@ -109,6 +114,20 @@ public class MainActivity extends Activity {
             }
             backendUrl = "http://127.0.0.1:" + backendPort;
         }
+    }
+
+    private static String stripSlash(String path) {
+        String out = path;
+        while (out.length() > 1 && out.endsWith("/")) {
+            out = out.substring(0, out.length() - 1);
+        }
+        return out;
+    }
+
+    private boolean needsStorage() {
+        return dataDir.startsWith("/sdcard")
+                || dataDir.startsWith("/storage")
+                || dataDir.startsWith("/mnt");
     }
 
     private void loadExternal() {
@@ -249,7 +268,7 @@ public class MainActivity extends Activity {
 
     private void showStoragePermission() {
         awaitingPermission = true;
-        showStatus("Нужен доступ к памяти, чтобы читать /sdcard/holder.\nВыдайте «Доступ ко всем файлам» и вернитесь.",
+        showStatus("Нужен доступ к памяти, чтобы читать " + dataDir + ".\nВыдайте «Доступ ко всем файлам» и вернитесь.",
                 "Разрешить доступ", this::requestStorageAccess);
     }
 
@@ -292,9 +311,9 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 File appDir = extractBackend();
-                File dataRoot = new File(DATA_ROOT);
+                File dataRoot = new File(dataDir);
                 if (!dataRoot.exists() && !dataRoot.mkdirs()) {
-                    throw new IOException("не удалось создать " + DATA_ROOT);
+                    throw new IOException("не удалось создать " + dataDir);
                 }
                 if (!Python.isStarted()) {
                     Python.start(new AndroidPlatform(getApplicationContext()));
@@ -316,7 +335,7 @@ public class MainActivity extends Activity {
                     });
                 } else {
                     starting = false;
-                    showStatus("Сервер не ответил за 90 секунд.\nПроверьте /sdcard/holder/.env и логи (logcat: HolderSfera/python).",
+                    showStatus("Сервер не ответил за 90 секунд.\nПроверьте " + dataDir + "/.env и логи (logcat: HolderSfera/python).",
                             "Повторить", this::startServerAndLoad);
                 }
             } catch (Throwable t) {
