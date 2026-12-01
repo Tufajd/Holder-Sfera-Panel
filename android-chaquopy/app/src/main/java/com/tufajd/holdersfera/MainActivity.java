@@ -3,6 +3,8 @@ package com.tufajd.holdersfera;
 import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
@@ -46,7 +48,8 @@ import java.nio.charset.StandardCharsets;
 public class MainActivity extends Activity {
 
     private static final String TAG = "HolderSfera";
-    private static final String BACKEND_URL = "http://127.0.0.1:4433";
+    private static final String PREFS = "holder";
+    private static final int DEFAULT_PORT = 4433;
     private static final String DATA_ROOT = "/sdcard/holder";
     private static final int FILE_CHOOSER_REQ = 1001;
     private static final int STORAGE_REQ = 2001;
@@ -59,14 +62,21 @@ public class MainActivity extends Activity {
     private boolean started;
     private boolean starting;
     private boolean awaitingPermission;
+    private boolean externalMode;
+    private boolean loaded;
+    private int backendPort = DEFAULT_PORT;
+    private String backendUrl = "http://127.0.0.1:" + DEFAULT_PORT;
     private ValueCallback<Uri[]> filePathCallback;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         CookieManager.getInstance().setAcceptCookie(true);
+        readConnectionPrefs();
         buildUi();
-        if (hasStorageAccess()) {
+        if (externalMode) {
+            loadExternal();
+        } else if (hasStorageAccess()) {
             startServerAndLoad();
         } else {
             showStoragePermission();
@@ -76,9 +86,38 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (!started && hasStorageAccess()) {
+        if (externalMode) {
+            if (!loaded) {
+                loadExternal();
+            }
+        } else if (!started && hasStorageAccess()) {
             startServerAndLoad();
         }
+    }
+
+    private void readConnectionPrefs() {
+        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        externalMode = "external".equals(p.getString("mode", "embedded"));
+        backendPort = p.getInt("port", DEFAULT_PORT);
+        String url = p.getString("url", "");
+        if (externalMode && url != null && !url.trim().isEmpty()) {
+            backendUrl = url.trim();
+        } else {
+            externalMode = false;
+            if (backendPort < 1 || backendPort > 65535) {
+                backendPort = DEFAULT_PORT;
+            }
+            backendUrl = "http://127.0.0.1:" + backendPort;
+        }
+    }
+
+    private void loadExternal() {
+        if (loaded) {
+            return;
+        }
+        loaded = true;
+        status.setVisibility(View.GONE);
+        webView.loadUrl(backendUrl);
     }
 
     private void buildUi() {
@@ -109,6 +148,12 @@ public class MainActivity extends Activity {
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) {
                     errored = true;
+                    if (externalMode) {
+                        showStatus("Не удалось открыть панель:\n" + backendUrl
+                                        + "\n\nПроверьте адрес и доступность сервера.",
+                                "Настройки", () -> startActivity(
+                                        new Intent(MainActivity.this, SettingsActivity.class)));
+                    }
                 }
             }
         });
@@ -145,7 +190,23 @@ public class MainActivity extends Activity {
         root.addView(status, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        Button gear = new Button(this);
+        gear.setText("\u2699");
+        gear.setTextSize(20f);
+        gear.setTextColor(Color.WHITE);
+        gear.setAlpha(0.55f);
+        gear.setBackgroundColor(Color.parseColor("#66000000"));
+        gear.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+        FrameLayout.LayoutParams gearParams = new FrameLayout.LayoutParams(dp(46), dp(46));
+        gearParams.gravity = Gravity.BOTTOM | Gravity.END;
+        gearParams.setMargins(0, 0, dp(12), dp(12));
+        root.addView(gear, gearParams);
+
         setContentView(root);
+    }
+
+    private int dp(int value) {
+        return Math.round(getResources().getDisplayMetrics().density * value);
     }
 
     private LinearLayout buildStatus() {
@@ -243,13 +304,15 @@ public class MainActivity extends Activity {
                         "start",
                         appDir.getAbsolutePath(),
                         dataRoot.getAbsolutePath(),
-                        getFilesDir().getAbsolutePath());
+                        getFilesDir().getAbsolutePath(),
+                        backendPort);
                 boolean up = waitForServer(90000);
                 if (up) {
                     started = true;
+                    loaded = true;
                     runOnUiThread(() -> {
                         status.setVisibility(View.GONE);
-                        webView.loadUrl(BACKEND_URL);
+                        webView.loadUrl(backendUrl);
                     });
                 } else {
                     starting = false;
@@ -269,7 +332,7 @@ public class MainActivity extends Activity {
         while (System.currentTimeMillis() < deadline) {
             HttpURLConnection conn = null;
             try {
-                conn = (HttpURLConnection) new URL(BACKEND_URL + "/").openConnection();
+                conn = (HttpURLConnection) new URL(backendUrl + "/").openConnection();
                 conn.setConnectTimeout(1000);
                 conn.setReadTimeout(1000);
                 conn.setInstanceFollowRedirects(false);
@@ -293,15 +356,16 @@ public class MainActivity extends Activity {
 
     private File extractBackend() throws IOException {
         File target = new File(getFilesDir(), "holder-app");
-        int version = 0;
+        long stamp = 0;
         try {
-            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            stamp = info.lastUpdateTime;
         } catch (Exception ignored) {
         }
         File marker = new File(target, ".version");
         if (marker.exists()) {
             String have = readFile(marker).trim();
-            if (String.valueOf(version).equals(have)) {
+            if (String.valueOf(stamp).equals(have)) {
                 return target;
             }
         }
@@ -309,7 +373,7 @@ public class MainActivity extends Activity {
         target.mkdirs();
         copyAssetDir("holder-app", target);
         try (OutputStream out = new FileOutputStream(marker)) {
-            out.write(String.valueOf(version).getBytes(StandardCharsets.UTF_8));
+            out.write(String.valueOf(stamp).getBytes(StandardCharsets.UTF_8));
         }
         return target;
     }
