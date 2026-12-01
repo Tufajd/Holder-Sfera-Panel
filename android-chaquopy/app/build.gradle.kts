@@ -103,6 +103,7 @@ chaquopy {
         version = "3.11"
         pip {
             install("wheels/pyaes-1.6.1-py3-none-any.whl")
+            install("wheels/tgconvertor-0.3.0-py3-none-any.whl")
             install("fastapi")
             install("uvicorn")
             install("telethon==1.45.0")

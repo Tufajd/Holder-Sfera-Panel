@@ -24,7 +24,10 @@ from core.events import log_event
 from core.tdata_write import account_from_session, write_archive
 from core.telethon_import import TelethonImportService
 from core.telethon_port import sqlite_session_from_string, string_session_from_sqlite
-from core.converters.tgconvertor_adapter import convert_telethon_string
+from core.converters.tgconvertor_adapter import (
+    convert_telethon_string,
+    in_process_tgconvertor_version,
+)
 
 SECTION = "Экспорт аккаунтов"
 PANEL_ID_KEY = "panel.id"
@@ -138,17 +141,20 @@ class ExportService:
         return job_id
 
     async def start_converted(
-        self, account_ids: list[int], *, target_format: str, adapter_python: Path,
+        self, account_ids: list[int], *, target_format: str, adapter_python: Path | None,
         password: str | None = None, actor: str = "admin",
     ) -> str:
         if target_format not in {"pyrogram", "kurigram", "gramjs"}:
             raise ExportError("EXPORT_FORMAT_UNSUPPORTED", "Неподдерживаемый формат конвертации.")
-        if not Path(adapter_python).is_file():
+        engine = Path(adapter_python) if adapter_python is not None else None
+        if engine is not None and not engine.is_file():
+            raise ExportError("EXPORT_ENGINE_UNAVAILABLE", "Адаптер TGConvertor не установлен.")
+        if engine is None and in_process_tgconvertor_version() is None:
             raise ExportError("EXPORT_ENGINE_UNAVAILABLE", "Адаптер TGConvertor не установлен.")
         kind = f"tgconvertor:{target_format}"
         job_id = export_jobs.create(self._db, kind, len(account_ids))
         self._spawn(job_id, self._run_converted(
-            job_id, account_ids, target_format, Path(adapter_python), password, actor
+            job_id, account_ids, target_format, engine, password, actor
         ))
         return job_id
 
@@ -341,7 +347,7 @@ class ExportService:
 
     async def _run_converted(
         self, job_id: str, account_ids: list[int], target_format: str,
-        adapter_python: Path, password: str | None, actor: str,
+        adapter_python: Path | None, password: str | None, actor: str,
     ) -> None:
         started = time.monotonic()
         kind = f"tgconvertor:{target_format}"

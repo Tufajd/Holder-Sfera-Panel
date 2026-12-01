@@ -114,7 +114,7 @@ async def export_converted(request: Request, deps: AppDeps = Depends(get_deps)) 
     if catalog.get("selected_converter") != "tgconvertor":
         return JSONResponse({"success": False, "message": "Сначала выберите TGConvertor в разделе «Эксперт хранилища»."}, status_code=409)
     adapter_python = manager.converter_python("tgconvertor")
-    if adapter_python is None:
+    if not manager.converter_available("tgconvertor"):
         return JSONResponse({"success": False, "message": "TGConvertor не установлен. Установите его в «Эксперт хранилища»."}, status_code=409)
     password = payload.get("password") if isinstance(payload, dict) else None
     try:

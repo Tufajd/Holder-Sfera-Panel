@@ -20,6 +20,7 @@ from urllib.parse import unquote
 import httpx
 
 from .registry import BY_ID, CONVERTERS, release_candidates
+from .tgconvertor_adapter import in_process_tgconvertor_version
 
 log = logging.getLogger(__name__)
 COOLDOWN_SECONDS = 3600
@@ -89,9 +90,17 @@ class ConverterManager:
         return path if path.is_file() else None
 
     def converter_python(self, converter_id: str) -> Path | None:
+        """Внешний Python изолированного venv; None — использовать встроенный."""
         if converter_id == "tgconvertor":
             return self._tgconvertor_python()
         return None
+
+    def converter_in_process(self, converter_id: str) -> bool:
+        """TGConvertor, вшитый в приложение (Chaquopy), работает без venv."""
+        return converter_id == "tgconvertor" and in_process_tgconvertor_version() is not None
+
+    def converter_available(self, converter_id: str) -> bool:
+        return self.converter_python(converter_id) is not None or self.converter_in_process(converter_id)
 
     @staticmethod
     async def _release_tag(
@@ -146,16 +155,16 @@ class ConverterManager:
     def catalog(self) -> dict[str, Any]:
         now = time.time()
         rows = []
-        tg_python = self._tgconvertor_python()
+        bundled_version = in_process_tgconvertor_version()
         for spec in CONVERTERS:
             state = self._states.get(spec.id, {})
             latest = state.get("latest_version")
             installed_version = state.get("installed_version")
-            installed = spec.id == "tgconvertor" and tg_python is not None
+            installed = spec.id == "tgconvertor" and self.converter_available(spec.id)
             if spec.id == "holder-native":
                 installed_version = "Встроен"
-            elif spec.id == "tgconvertor" and not installed:
-                installed_version = None
+            elif spec.id == "tgconvertor":
+                installed_version = bundled_version or (installed_version if installed else None)
             latest_mismatch = bool(latest and spec.pinned_version and str(latest).lstrip("v") != spec.pinned_version)
             rows.append({
                 **spec.public(),
@@ -192,12 +201,12 @@ class ConverterManager:
         state = self._states.get(converter_id, {})
         if self._install.get("active") and self._install.get("converter_id") == converter_id:
             return "installing"
-        if state.get("error"):
-            return "error"
         if converter_id == "holder-native":
             return "built_in"
         if converter_id == "tgconvertor":
-            return "installed" if self._tgconvertor_python() else "not_installed"
+            if self.converter_available(converter_id):
+                return "installed"
+            return "error" if state.get("error") else "not_installed"
         return "not_integrated"
 
     def _progress(self, *, stage: str, percent: int, message: str, log_text: str | None = None) -> None:
@@ -434,7 +443,7 @@ class ConverterManager:
         if spec is None:
             raise ValueError("Неизвестный конвертор")
         available = spec.integration == "ready" or (
-            converter_id == "tgconvertor" and self._tgconvertor_python() is not None
+            converter_id == "tgconvertor" and self.converter_available(converter_id)
         )
         if not available:
             raise RuntimeError("Адаптер ещё не установлен или не подключён")

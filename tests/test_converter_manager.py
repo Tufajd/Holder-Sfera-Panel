@@ -200,3 +200,26 @@ def test_embedded_environment_disables_wheel_install(tmp_path: Path, monkeypatch
     assert manager.catalog()["install_supported"] is False
     with pytest.raises(ValueError, match="Termux"):
         asyncio.run(manager.install("tgconvertor"))
+
+
+def test_bundled_tgconvertor_is_selectable_without_venv(tmp_path: Path, monkeypatch) -> None:
+    import core.converters.manager as manager_module
+
+    monkeypatch.setattr(manager_module, "in_process_tgconvertor_version", lambda: "0.3.0")
+    manager = ConverterManager(tmp_path)
+    row = next(x for x in manager.catalog()["converters"] if x["id"] == "tgconvertor")
+    assert row["status"] == "installed"
+    assert row["installed_version"] == "0.3.0"
+    assert row["can_select"] is True
+    assert manager.select("tgconvertor")["selected_converter"] == "tgconvertor"
+
+
+def test_bundled_tgconvertor_ignores_stale_install_error(tmp_path: Path, monkeypatch) -> None:
+    import core.converters.manager as manager_module
+
+    monkeypatch.setattr(manager_module, "in_process_tgconvertor_version", lambda: "0.3.0")
+    manager = ConverterManager(tmp_path)
+    manager._states["tgconvertor"] = {"error": "старая ошибка установки"}
+    row = next(x for x in manager.catalog()["converters"] if x["id"] == "tgconvertor")
+    assert row["status"] == "installed"
+    assert row["can_select"] is True
