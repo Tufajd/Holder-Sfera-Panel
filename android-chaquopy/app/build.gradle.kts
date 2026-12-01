@@ -30,6 +30,15 @@ android {
     namespace = "com.tufajd.holdersfera"
     compileSdk = 34
 
+    signingConfigs {
+        create("shared") {
+            storeFile = file("../signing/holder-debug.p12")
+            storePassword = "android"
+            keyAlias = "holdersfera"
+            keyPassword = "android"
+        }
+    }
+
     defaultConfig {
         applicationId = "com.tufajd.holdersfera"
         minSdk = 24
@@ -43,8 +52,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("shared")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("shared")
         }
     }
 
