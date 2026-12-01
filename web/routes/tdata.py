@@ -196,7 +196,7 @@ async def status(job_id: str, deps: AppDeps = Depends(get_deps)) -> JSONResponse
     )
 
 
-# --- двухфазный импорт: анализ → выбор → импорт ---------------------
+# двухфазный импорт: анализ → выбор → импорт
 
 def _has_csrf(request: Request) -> bool:
     return security.csrf_ok(

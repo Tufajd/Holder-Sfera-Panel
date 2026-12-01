@@ -18,7 +18,7 @@ MAX_NAME = 64
 MAX_EMOJI = 8
 
 
-# --- проверки -------------------------------------------------------
+# проверки
 
 
 def _clean_name(name: str) -> str:
@@ -115,7 +115,7 @@ def _check_move(conn: sqlite3.Connection, folder_id: int, new_parent_id: int) ->
         raise FolderError(f"вложенность больше {MAX_DEPTH} уровней")
 
 
-# --- чтение ---------------------------------------------------------
+# чтение
 
 
 def get_folder(conn: sqlite3.Connection, folder_id: int) -> sqlite3.Row | None:
@@ -165,7 +165,7 @@ def path_of(conn: sqlite3.Connection, folder_id: int) -> str:
     return " / ".join(row["name"] for row in rows)
 
 
-# --- изменения ------------------------------------------------------
+# изменения
 
 
 def create_folder(

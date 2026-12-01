@@ -84,7 +84,7 @@ class TelethonImportService:
         self._store = avatar_store
         self._settings = settings
 
-    # --- публичный интерфейс -----------------------------------------
+    # публичный интерфейс
 
     async def import_string(
         self, raw: Any, *, api_id: Any = None, api_hash: Any = None
@@ -151,7 +151,7 @@ class TelethonImportService:
         self._log("info", source, started, account_id=account_id, ok=True, restored=True)
         return ImportResult(account_id, source, False, True, ())
 
-    # --- ход импорта ---------------------------------------------------
+    # ход импорта
 
     async def _run(
         self, source: str, parse: Callable[[], Awaitable[str]], api_id: Any, api_hash: Any
@@ -327,7 +327,7 @@ class TelethonImportService:
         if isinstance(exc, FloodWait):
             repo.note_flood_pause(self._db, account_id, exc.seconds)
 
-    # --- ошибки и журнал -----------------------------------------------
+    # ошибки и журнал
 
     @staticmethod
     def _to_import_error(exc: BaseException, source: str) -> ImportSessionError:

@@ -73,7 +73,7 @@ class Database:
         self._conn: sqlite3.Connection | None = None
         self._savepoint_seq = 0
 
-    # --- соединение -------------------------------------------------
+    # соединение
 
     @property
     def conn(self) -> sqlite3.Connection:
@@ -111,7 +111,7 @@ class Database:
     def __exit__(self, *exc_info) -> None:
         self.close()
 
-    # --- транзакции -------------------------------------------------
+    # транзакции
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
@@ -141,7 +141,7 @@ class Database:
         else:
             conn.execute("COMMIT")
 
-    # --- миграции ---------------------------------------------------
+    # миграции
 
     def migrate(self, directory: Path | None = None) -> list[str]:
         """Накатить недостающие миграции.
@@ -177,7 +177,7 @@ class Database:
             tx.execute("INSERT INTO schema_migrations(name) VALUES (?)", (path.name,))
         return True
 
-    # --- служебное --------------------------------------------------
+    # служебное
 
     def fk_enabled(self) -> bool:
         """Включены ли внешние ключи на текущем соединении."""
@@ -188,7 +188,7 @@ class Database:
         return self.conn.execute("PRAGMA integrity_check").fetchone()[0]
 
 
-# --- settings -------------------------------------------------------
+# settings
 
 
 def get_setting(conn: sqlite3.Connection, key: str) -> str | None:
@@ -206,7 +206,7 @@ def set_setting(conn: sqlite3.Connection, key: str, value: str) -> None:
     )
 
 
-# --- хранилище ------------------------------------------------------
+# хранилище
 
 
 def bootstrap_vault(

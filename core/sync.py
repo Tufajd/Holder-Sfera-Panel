@@ -345,7 +345,7 @@ class SyncService:
             self._abort_pass = True
         self._wake.set()
 
-    # --- один аккаунт по кнопке ---------------------------------------
+    # один аккаунт по кнопке
 
     async def _run_single(
         self, trigger: str, account_id: int, kind: str
@@ -367,7 +367,7 @@ class SyncService:
             drained = DrainResult.from_status(status)
             return self._complete(run_id, trigger, drained, 1)
 
-    # --- проход по всем -------------------------------------------------
+    # проход по всем
 
     def _complete(
         self, run_id: int, trigger: str, drained: DrainResult, enqueued: int

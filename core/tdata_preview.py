@@ -197,7 +197,7 @@ class PreviewService:
         )
         return max(0, cursor.rowcount)
 
-    # --- внутреннее --------------------------------------------------
+    # внутреннее
 
     def _row(self, preview_id: str):
         row = self._db.conn.execute(

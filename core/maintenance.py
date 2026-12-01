@@ -48,7 +48,7 @@ class DatabaseMaintenance:
         self._last_run = 0.0
         self._last_vacuum = 0.0
 
-    # --- публичное ---------------------------------------------------
+    # публичное
 
     def request_stop(self) -> None:
         self._stop.set()
@@ -153,7 +153,7 @@ class DatabaseMaintenance:
             except TimeoutError:
                 continue
 
-    # --- внутреннее --------------------------------------------------
+    # внутреннее
 
     def _should_vacuum(self, report: dict[str, float], threshold: int) -> bool:
         if report["free_pages_pct"] < threshold:

@@ -200,7 +200,7 @@ def store_panel_token(conn: sqlite3.Connection, vault, token: str) -> str:
     return token
 
 
-# --- лимиты, задаваемые человеком ----------------------------------
+# лимиты, задаваемые человеком
 
 @dataclass(frozen=True)
 class LimitSpec:
@@ -318,7 +318,7 @@ def db_size_warn_bytes(conn: sqlite3.Connection) -> int:
     return int(value * 1024 * 1024)
 
 
-# --- авто-обслуживание --------------------------------------------
+# авто-обслуживание
 
 MAINTENANCE_ENABLED_KEY = "maintenance_enabled"
 MAINTENANCE_HOURS_KEY = "maintenance_interval_hours"
@@ -373,7 +373,7 @@ def set_maintenance_state(conn: sqlite3.Connection, name: str, value: str) -> No
         set_setting(conn, key, value)
 
 
-# --- уведомления об ошибках ---------------------------------------
+# уведомления об ошибках
 
 ALERT_ERRORS_KEY = "alerts_on_error"
 ALERT_PARTIAL_KEY = "alerts_on_partial"
@@ -412,7 +412,7 @@ def set_metrics_endpoint(conn: sqlite3.Connection, value: bool) -> bool:
     return set_flag(conn, METRICS_ENDPOINT_KEY, value)
 
 
-# --- профили устройств и экспорт ----------------------------------
+# профили устройств и экспорт
 
 DEVICE_AUTO_ASSIGN_KEY = "device_profile_auto_assign"
 DEVICE_STRICT_KEY = "device_profile_strict_mode"

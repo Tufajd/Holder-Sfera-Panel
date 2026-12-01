@@ -140,7 +140,7 @@ class ProblemsService:
         self._cache: list[Problem] | None = None
         self._cached_at = 0.0
 
-    # --- публичное ---------------------------------------------------
+    # публичное
 
     def invalidate(self) -> None:
         """Сбросить кэш: следующий вызов пересчитает проблемы."""
@@ -193,7 +193,7 @@ class ProblemsService:
         self.invalidate()
         return bool(cursor.rowcount)
 
-    # --- вычисление -------------------------------------------------
+    # вычисление
 
     def _collect(self) -> list[Problem]:
         mutes = self._mutes()

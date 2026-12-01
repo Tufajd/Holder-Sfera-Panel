@@ -202,7 +202,7 @@ def import_profiles(
     return added, skipped, errors
 
 
-# --- чтение -------------------------------------------------------
+# чтение
 
 def row_to_profile(row: sqlite3.Row) -> DeviceProfile:
     return DeviceProfile(
@@ -262,7 +262,7 @@ def free_count(conn: sqlite3.Connection) -> int:
     ).fetchone()[0])
 
 
-# --- резервирование -----------------------------------------------
+# резервирование
 
 def release_expired(db: Database, now: float | None = None) -> int:
     """Освободить профили с истёкшей резервацией."""

@@ -787,7 +787,7 @@ async def delete_account(
     return RedirectResponse("/accounts", status_code=303)
 
 
-# --- сессии Telegram ---------------------------------------------------
+# сессии Telegram
 
 
 def _sessions_or_error(deps: AppDeps) -> SessionsService | JSONResponse:

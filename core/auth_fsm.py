@@ -153,7 +153,7 @@ class AuthService:
     _pending: dict[int, _Pending] = field(default_factory=dict, init=False)
     _locks: dict[int, asyncio.Lock] = field(default_factory=dict, init=False)
 
-    # --- публичные шаги ---------------------------------------------
+    # публичные шаги
 
     async def start(self, phone: str) -> dict[str, Any]:
         """Запросить код для номера.
@@ -232,7 +232,7 @@ class AuthService:
             await self._safe_close(pending.port)
             self._release_profile(pending.profile)
 
-    # --- подготовка попытки -----------------------------------------
+    # подготовка попытки
 
     def _prepare_account(self, phone: str) -> int:
         """Найти или создать запись аккаунта и сбросить её в NEW."""
@@ -306,7 +306,7 @@ class AuthService:
         log_event(self.db.conn, level, "auth_start_failed",
                   account_id=account_id, retry_after=retry_after)
 
-    # --- вход --------------------------------------------------------
+    # вход
 
     async def _sign_in(self, account_id: int, pending: _Pending, code: str) -> str:
         """Отправить код и разложить отказы по состояниям."""
@@ -357,7 +357,7 @@ class AuthService:
         log_event(self.db.conn, "warn", "auth_bad_code",
                   account_id=account_id, attempt=pending.attempts)
 
-    # --- завершение --------------------------------------------------
+    # завершение
 
     async def _finalize(self, account_id: int, pending: _Pending) -> dict[str, Any]:
         """Забрать профиль, сохранить сессию, назначить устройство и выставить READY."""
@@ -415,7 +415,7 @@ class AuthService:
         log_event(self.db.conn, "error", "auth_failed",
                   account_id=account_id, reason=reason)
 
-    # --- служебное ---------------------------------------------------
+    # служебное
 
     def _lock(self, account_id: int) -> asyncio.Lock:
         lock = self._locks.get(account_id)

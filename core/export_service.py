@@ -140,7 +140,7 @@ class ExportService:
             suffix = "tdata" if row["type"] == "tdata" else "telethon"
         return path, f"holder-{suffix}-{job_id[:8]}.zip"
 
-    # --- запуск ------------------------------------------------------
+    # запуск
 
     async def start_telethon(
         self, account_ids: list[int], *, password: str | None = None, actor: str = "admin"
@@ -194,7 +194,7 @@ class ExportService:
         self._tasks[job_id] = task
         task.add_done_callback(lambda _: self._tasks.pop(job_id, None))
 
-    # --- экспорт Telethon --------------------------------------------
+    # экспорт Telethon
 
     async def _run_telethon(
         self, job_id: str, account_ids: list[int], password: str | None, actor: str
@@ -308,7 +308,7 @@ class ExportService:
                         archive.write(name, f"sessions/{name.name}")
         return buffer.getvalue(), manifest
 
-    # --- экспорт TData ------------------------------------------------
+    # экспорт TData
 
     async def _run_tdata(
         self, job_id: str, account_ids: list[int], passcode: str, mode: str,
@@ -425,7 +425,7 @@ class ExportService:
         validate_zip(blob, set(), stage="archive")
         return blob
 
-    # --- внешние форматы TGConvertor ---------------------------------
+    # внешние форматы TGConvertor
 
     async def _run_converted(
         self, job_id: str, account_ids: list[int], target_format: str,
@@ -569,7 +569,7 @@ class ExportService:
                 "EXPORT_ARCHIVE_CORRUPTED", "Архив конвертации не прошёл проверку.", stage="validation"
             ) from exc
 
-    # --- сохранение и ошибки ----------------------------------------
+    # сохранение и ошибки
 
     async def _save(
         self, job_id: str, blob: bytes, kind: str, total: int, actor: str, started: float,
@@ -646,7 +646,7 @@ class ExportService:
             detail=type(exc).__name__,
         )
 
-    # --- импорт Telethon-пакета -------------------------------------
+    # импорт Telethon-пакета
 
     async def import_package(self, blob: bytes, *, password: str | None = None) -> dict[str, Any]:
         if self._importer is None:

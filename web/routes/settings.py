@@ -415,7 +415,7 @@ def network_modes() -> list[dict[str, Any]]:
     ]
 
 
-# --- уведомления в Telegram -------------------------------------------
+# уведомления в Telegram
 
 
 @router.post("/alerts", response_class=HTMLResponse)
@@ -523,7 +523,7 @@ async def alerts_state(request: Request, deps: AppDeps = Depends(get_deps)) -> R
     return JSONResponse({"ok": True, **deps.alerts.status()})
 
 
-# --- перенос и резервные копии ----------------------------------------
+# перенос и резервные копии
 
 
 def _avatar_dir(deps: AppDeps):

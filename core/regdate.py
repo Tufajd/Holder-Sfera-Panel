@@ -55,7 +55,7 @@ _MANUAL_FORMATS = (
 )
 
 
-# --- чистые функции: разбор, возраст, подпись ---------------------------
+# чистые функции: разбор, возраст, подпись
 
 
 def _now() -> datetime:
@@ -238,7 +238,7 @@ def _column(account: Any, name: str) -> Any:
         return None
 
 
-# --- база ----------------------------------------------------------------
+# база
 
 
 def needs_detection(conn: sqlite3.Connection, account_id: int) -> bool:
@@ -314,7 +314,7 @@ def set_manual(db: Database, account_id: int, raw: str | None) -> str | None:
     return stored
 
 
-# --- парсинг -------------------------------------------------------------
+# парсинг
 
 
 @dataclass(frozen=True)

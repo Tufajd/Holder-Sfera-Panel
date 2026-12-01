@@ -512,7 +512,7 @@ def soft_delete(db: Database, account_id: int, confirm: str) -> None:
             )
 
 
-# --- поиск ---------------------------------------------------------
+# поиск
 
 
 def _text_fields(row: sqlite3.Row) -> list[str]:
@@ -561,7 +561,7 @@ def filter_accounts(rows: list[sqlite3.Row], query: str | None) -> list[sqlite3.
     return [row for row in rows if all(_token_matches(row, token) for token in tokens)]
 
 
-# --- отображение ---------------------------------------------------
+# отображение
 
 HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
