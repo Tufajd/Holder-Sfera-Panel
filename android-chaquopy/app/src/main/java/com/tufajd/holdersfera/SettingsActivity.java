@@ -14,9 +14,14 @@ import android.provider.DocumentsContract;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
+import android.transition.Fade;
+import android.transition.TransitionManager;
+import android.transition.TransitionSet;
 import android.view.Gravity;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -26,12 +31,15 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.widget.NestedScrollView;
 
 import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
+import com.google.android.material.transition.MaterialSharedAxis;
 
 import java.io.File;
 
@@ -39,6 +47,11 @@ public class SettingsActivity extends AppCompatActivity {
     private static final String PREFS = "holder";
     private static final int DEFAULT_PORT = 4433;
     private static final String DEFAULT_DATA = "/sdcard/holder";
+
+    private static final int MENU_SAVE = 9001;
+    private static final int TAB_CONNECTION = 1001;
+    private static final int TAB_STORAGE = 1002;
+    private static final int TAB_ABOUT = 1003;
 
     private MaterialButtonToggleGroup modeGroup;
     private MaterialButton embeddedButton;
@@ -50,7 +63,12 @@ public class SettingsActivity extends AppCompatActivity {
     private TextInputLayout dirLayout;
     private TextInputEditText dirInput;
     private TextView exportsPreview;
+    private TextView targetPreview;
     private MaterialButton makeDirsButton;
+
+    private FrameLayout host;
+    private View[] pages;
+    private int currentIndex = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -64,43 +82,33 @@ public class SettingsActivity extends AppCompatActivity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
 
-        root.addView(buildToolbar(), new LinearLayout.LayoutParams(
+        MaterialToolbar toolbar = buildToolbar();
+        root.addView(toolbar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        NestedScrollView scroll = new NestedScrollView(this);
-        scroll.setFillViewport(true);
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(10), dp(16), dp(24));
-        scroll.addView(content, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(scroll, new LinearLayout.LayoutParams(
+        host = new FrameLayout(this);
+        root.addView(host, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        TextView intro = new TextView(this);
-        intro.setText("Подключение к панели и каталог, в котором хранятся данные проекта.");
-        intro.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
-        intro.setTextColor(MaterialColors.getColor(intro,
-                com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY));
-        intro.setPadding(dp(4), 0, dp(4), dp(14));
-        content.addView(intro);
-
-        content.addView(sectionCard("Подключение",
-                buildConnectionSection(port, url, external)));
-        content.addView(sectionCard("Хранилище проекта",
-                buildStorageSection(dir)));
-
-        TextView about = new TextView(this);
-        about.setText("Holder Sfera · " + versionName());
-        about.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
-        about.setTextColor(MaterialColors.getColor(about,
-                com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY));
-        about.setGravity(Gravity.CENTER);
-        about.setPadding(dp(4), dp(10), dp(4), 0);
-        content.addView(about);
-
-        root.addView(buildActionBar(), new LinearLayout.LayoutParams(
+        BottomNavigationView nav = buildNav();
+        root.addView(nav, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        pages = new View[]{
+                buildConnectionPage(port, url),
+                buildStoragePage(dir),
+                buildAboutPage()
+        };
+
+        host.addView(pages[0], new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        currentIndex = 0;
+
+        nav.setOnItemSelectedListener(item -> {
+            showTab(item.getItemId());
+            return true;
+        });
+        nav.setSelectedItemId(TAB_CONNECTION);
 
         if (external) {
             modeGroup.check(externalButton.getId());
@@ -120,26 +128,87 @@ public class SettingsActivity extends AppCompatActivity {
         toolbar.setNavigationIcon(R.drawable.ic_arrow_back);
         toolbar.setNavigationContentDescription("Назад");
         toolbar.setNavigationOnClickListener(v -> finish());
+
         Drawable nav = toolbar.getNavigationIcon();
         if (nav != null) {
             nav.setTint(MaterialColors.getColor(toolbar,
                     com.google.android.material.R.attr.colorOnSurface, Color.BLACK));
         }
+
+        MenuItem save = toolbar.getMenu().add(0, MENU_SAVE, 0, "Сохранить");
+        save.setIcon(R.drawable.ic_check);
+        save.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        if (save.getIcon() != null) {
+            save.getIcon().setTint(MaterialColors.getColor(toolbar,
+                    com.google.android.material.R.attr.colorOnSurface, Color.BLACK));
+        }
+        toolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == MENU_SAVE) {
+                save();
+                return true;
+            }
+            return false;
+        });
         return toolbar;
     }
 
-    private View buildConnectionSection(int port, String url, boolean external) {
-        LinearLayout inner = new LinearLayout(this);
-        inner.setOrientation(LinearLayout.VERTICAL);
+    private BottomNavigationView buildNav() {
+        BottomNavigationView nav = new BottomNavigationView(this);
+        nav.getMenu().add(0, TAB_CONNECTION, 0, "Подключение").setIcon(R.drawable.ic_link);
+        nav.getMenu().add(0, TAB_STORAGE, 1, "Хранилище").setIcon(R.drawable.ic_folder);
+        nav.getMenu().add(0, TAB_ABOUT, 2, "О приложении").setIcon(R.drawable.ic_info);
+        nav.setLabelVisibilityMode(BottomNavigationView.LABEL_VISIBILITY_LABELED);
+        return nav;
+    }
+
+    private void showTab(int tabId) {
+        int index;
+        if (tabId == TAB_STORAGE) {
+            index = 1;
+        } else if (tabId == TAB_ABOUT) {
+            index = 2;
+        } else {
+            index = 0;
+        }
+        if (index == currentIndex) {
+            return;
+        }
+        View incoming = pages[index];
+        View outgoing = currentIndex >= 0 ? pages[currentIndex] : null;
+        boolean forward = index > currentIndex;
+
+        TransitionSet set = new TransitionSet();
+        set.setOrdering(TransitionSet.ORDERING_TOGETHER);
+        if (outgoing != null) {
+            Fade out = new Fade(Fade.OUT);
+            out.addTarget(outgoing);
+            out.setDuration(120);
+            set.addTransition(out);
+        }
+        MaterialSharedAxis in = new MaterialSharedAxis(MaterialSharedAxis.X, forward);
+        in.addTarget(incoming);
+        in.setDuration(220);
+        set.addTransition(in);
+
+        TransitionManager.beginDelayedTransition(host, set);
+        host.removeAllViews();
+        host.addView(incoming, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        currentIndex = index;
+    }
+
+    private View buildConnectionPage(int port, String url) {
+        LinearLayout content = pageContent();
+        content.addView(intro("Как приложение подключается к панели Holder Sfera."));
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
 
         modeGroup = new MaterialButtonToggleGroup(this);
         modeGroup.setSingleSelection(true);
         modeGroup.setSelectionRequired(true);
-
         embeddedButton = toggleButton("Встроенный");
         externalButton = toggleButton("Внешняя панель");
-        inner.addView(modeGroup, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         modeGroup.addView(embeddedButton, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         modeGroup.addView(externalButton, new LinearLayout.LayoutParams(
@@ -149,64 +218,67 @@ public class SettingsActivity extends AppCompatActivity {
                 applyMode();
             }
         });
+        body.addView(modeGroup);
 
         portLayout = field("Порт встроенного сервера",
-                "Порт, на котором поднимется локальный сервер на 127.0.0.1", 0);
+                "Локальный сервер поднимется на 127.0.0.1", 0);
         portInput = new TextInputEditText(portLayout.getContext());
         portInput.setInputType(InputType.TYPE_CLASS_NUMBER);
         portInput.setText(String.valueOf(port));
+        portInput.addTextChangedListener(simpleWatcher(this::updateTarget));
         portLayout.addView(portInput);
-        inner.addView(portLayout);
+        body.addView(portLayout);
 
         urlLayout = field("Адрес панели",
-                "Например http://192.168.1.10:4433", R.drawable.ic_storage);
+                "Например http://192.168.1.10:4433", R.drawable.ic_link);
         urlInput = new TextInputEditText(urlLayout.getContext());
         urlInput.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
         urlInput.setText(url);
+        urlInput.addTextChangedListener(simpleWatcher(this::updateTarget));
         urlLayout.addView(urlInput);
-        inner.addView(urlLayout);
+        body.addView(urlLayout);
 
-        return inner;
+        targetPreview = new TextView(this);
+        targetPreview.setTextAppearance(
+                com.google.android.material.R.style.TextAppearance_Material3_BodyMedium);
+        targetPreview.setTextColor(MaterialColors.getColor(targetPreview,
+                com.google.android.material.R.attr.colorOnSurface, Color.DKGRAY));
+        body.addView(infoRow(R.drawable.ic_link, "Сейчас", targetPreview));
+
+        content.addView(sectionCard("Подключение", body));
+        content.addView(sectionCard("Чем это отличается",
+                hint("Встроенный режим держит бэкенд и данные на телефоне. "
+                        + "Внешний просто открывает панель, которая уже работает на другом устройстве.")));
+        return wrap(content);
     }
 
-    private View buildStorageSection(String dir) {
-        LinearLayout inner = new LinearLayout(this);
-        inner.setOrientation(LinearLayout.VERTICAL);
+    private View buildStoragePage(String dir) {
+        LinearLayout content = pageContent();
+        content.addView(intro("Где лежат база, сессии и экспорты проекта."));
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
 
         dirLayout = field("Каталог проекта",
-                "Здесь лежат database, exports, sessions, imports, logs.",
+                "database, sessions, exports, imports, logs.",
                 R.drawable.ic_folder);
         dirInput = new TextInputEditText(dirLayout.getContext());
         dirInput.setInputType(InputType.TYPE_CLASS_TEXT);
         dirInput.setText(dir);
+        dirInput.addTextChangedListener(simpleWatcher(this::updateExports));
         dirLayout.addView(dirInput);
-        inner.addView(dirLayout);
-
-        dirInput.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-            }
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-                updateExports();
-            }
-
-            @Override
-            public void afterTextChanged(Editable s) {
-            }
-        });
+        body.addView(dirLayout);
 
         exportsPreview = new TextView(this);
         exportsPreview.setTextAppearance(
                 com.google.android.material.R.style.TextAppearance_Material3_BodyMedium);
         exportsPreview.setTextColor(MaterialColors.getColor(exportsPreview,
                 com.google.android.material.R.attr.colorOnSurface, Color.DKGRAY));
-        inner.addView(buildExportsRow(exportsPreview));
+        body.addView(infoRow(R.drawable.ic_folder, "Экспорты", exportsPreview));
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, dp(10), 0, 0);
+        row.setPadding(0, dp(12), 0, 0);
 
         makeDirsButton = new MaterialButton(this, null,
                 com.google.android.material.R.attr.materialButtonOutlinedStyle);
@@ -224,18 +296,109 @@ public class SettingsActivity extends AppCompatActivity {
         row.addView(makeDirsButton, lp);
         row.addView(openButton, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        inner.addView(row);
-        return inner;
+        body.addView(row);
+
+        content.addView(sectionCard("Каталог проекта", body));
+        content.addView(sectionCard("Доступ",
+                hint("Для путей на /sdcard приложению нужно разрешение «Доступ ко всем файлам». "
+                        + "Каталог внутри памяти приложения работает без него.")));
+        return wrap(content);
     }
 
-    private View buildExportsRow(TextView value) {
+    private View buildAboutPage() {
+        LinearLayout content = pageContent();
+        content.addView(intro("Сборка и служебная информация."));
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.addView(infoRow(R.drawable.ic_arrow_back, "Версия", valueText(versionName())));
+        info.addView(infoRow(R.drawable.ic_info, "Пакет", valueText(getPackageName())));
+        info.addView(infoRow(R.drawable.ic_refresh, "Оболочка", valueText("Chaquopy + Material 3")));
+        content.addView(sectionCard("О приложении", info));
+
+        LinearLayout resetBox = new LinearLayout(this);
+        resetBox.setOrientation(LinearLayout.VERTICAL);
+        resetBox.addView(hint("Вернуть встроенный сервер на порту 4433 и каталог по умолчанию."));
+        MaterialButton reset = new MaterialButton(this, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        reset.setText("Сбросить настройки");
+        reset.setOnClickListener(v -> confirmReset());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(12), 0, 0);
+        resetBox.addView(reset, lp);
+        content.addView(sectionCard("Сброс", resetBox));
+        return wrap(content);
+    }
+
+    private void confirmReset() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Сбросить настройки?")
+                .setMessage("Вернутся встроенный сервер на порту " + DEFAULT_PORT
+                        + " и каталог " + DEFAULT_DATA + ".")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сбросить", (dialog, which) -> {
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().clear().commit();
+                    restart();
+                })
+                .show();
+    }
+
+    private LinearLayout pageContent() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(12), dp(16), dp(24));
+        return content;
+    }
+
+    private View wrap(LinearLayout content) {
+        NestedScrollView scroll = new NestedScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(content, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroll;
+    }
+
+    private TextView intro(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextAppearance(
+                com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
+        view.setTextColor(MaterialColors.getColor(view,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY));
+        view.setPadding(dp(4), 0, dp(4), dp(14));
+        return view;
+    }
+
+    private TextView hint(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextAppearance(
+                com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
+        view.setTextColor(MaterialColors.getColor(view,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY));
+        view.setPadding(dp(2), dp(4), dp(2), 0);
+        return view;
+    }
+
+    private TextView valueText(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextAppearance(
+                com.google.android.material.R.style.TextAppearance_Material3_BodyMedium);
+        view.setTextColor(MaterialColors.getColor(view,
+                com.google.android.material.R.attr.colorOnSurface, Color.DKGRAY));
+        return view;
+    }
+
+    private View infoRow(int iconRes, String label, TextView value) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(4), dp(12), dp(4), dp(2));
+        row.setPadding(dp(2), dp(10), dp(2), dp(2));
 
         ImageView icon = new ImageView(this);
-        icon.setImageResource(R.drawable.ic_folder);
+        icon.setImageResource(iconRes);
         icon.setColorFilter(MaterialColors.getColor(icon,
                 com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY));
         row.addView(icon, new LinearLayout.LayoutParams(dp(20), dp(20)));
@@ -247,15 +410,14 @@ public class SettingsActivity extends AppCompatActivity {
         tl.setMarginStart(dp(14));
         texts.setLayoutParams(tl);
 
-        TextView label = new TextView(this);
-        label.setText("Экспорты");
-        label.setTextAppearance(
+        TextView labelView = new TextView(this);
+        labelView.setText(label);
+        labelView.setTextAppearance(
                 com.google.android.material.R.style.TextAppearance_Material3_LabelMedium);
-        label.setTextColor(MaterialColors.getColor(label,
+        labelView.setTextColor(MaterialColors.getColor(labelView,
                 com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY));
-        texts.addView(label);
+        texts.addView(labelView);
         texts.addView(value);
-
         row.addView(texts);
         return row;
     }
@@ -300,33 +462,6 @@ public class SettingsActivity extends AppCompatActivity {
         return card;
     }
 
-    private LinearLayout buildActionBar() {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(16), dp(12), dp(16), dp(12));
-        bar.setElevation(dp(8));
-        bar.setBackgroundColor(MaterialColors.getColor(bar,
-                com.google.android.material.R.attr.colorSurface, Color.WHITE));
-
-        MaterialButton cancel = new MaterialButton(this, null,
-                com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        cancel.setText("Отмена");
-        cancel.setOnClickListener(v -> finish());
-
-        MaterialButton save = new MaterialButton(this);
-        save.setText("Сохранить и перезапустить");
-        save.setOnClickListener(v -> save());
-
-        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        cl.setMarginEnd(dp(10));
-        bar.addView(cancel, cl);
-        bar.addView(save, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f));
-        return bar;
-    }
-
     private TextInputLayout field(String hint, String helper, int startIcon) {
         TextInputLayout layout = new TextInputLayout(this);
         layout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
@@ -344,21 +479,65 @@ public class SettingsActivity extends AppCompatActivity {
         return layout;
     }
 
+    private TextWatcher simpleWatcher(Runnable action) {
+        return new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                action.run();
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+            }
+        };
+    }
+
+    private boolean isEmbedded() {
+        return modeGroup.getCheckedButtonId() == embeddedButton.getId();
+    }
+
     private void applyMode() {
-        boolean embedded = modeGroup.getCheckedButtonId() == embeddedButton.getId();
+        boolean embedded = isEmbedded();
         portLayout.setVisibility(embedded ? View.VISIBLE : View.GONE);
         urlLayout.setVisibility(embedded ? View.GONE : View.VISIBLE);
         dirLayout.setEnabled(embedded);
         dirInput.setEnabled(embedded);
         dirLayout.setAlpha(embedded ? 1f : 0.5f);
         makeDirsButton.setEnabled(embedded);
+        updateTarget();
+    }
+
+    private void updateTarget() {
+        if (targetPreview == null) {
+            return;
+        }
+        if (isEmbedded()) {
+            String p = portInput.getText().toString().trim();
+            if (p.isEmpty()) {
+                p = String.valueOf(DEFAULT_PORT);
+            }
+            targetPreview.setText("http://127.0.0.1:" + p);
+        } else {
+            String u = urlInput.getText().toString().trim();
+            if (u.isEmpty()) {
+                targetPreview.setText("адрес не задан");
+            } else if (!u.startsWith("http://") && !u.startsWith("https://")) {
+                targetPreview.setText("http://" + u);
+            } else {
+                targetPreview.setText(u);
+            }
+        }
     }
 
     private void updateExports() {
-        String dir = normalizeDir();
         if (exportsPreview == null) {
             return;
         }
+        String dir = normalizeDir();
         if (dir == null) {
             exportsPreview.setText("укажите каталог проекта");
         } else {
@@ -436,7 +615,7 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void save() {
         SharedPreferences.Editor editor = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
-        boolean embedded = modeGroup.getCheckedButtonId() == embeddedButton.getId();
+        boolean embedded = isEmbedded();
         String dir = normalizeDir();
 
         if (embedded) {
