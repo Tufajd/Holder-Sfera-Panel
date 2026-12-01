@@ -275,8 +275,12 @@ def validate_tdata_blob(blob: bytes) -> None:
             names = set(archive.namelist())
             if not names:
                 raise HubError("archive_empty")
+            key_files = {"data", "key_data", "key_datas"}
             if not any(
-                name in {"data", "key_datas"} or name.endswith("/data") or name.endswith("/key_datas")
+                name in key_files
+                or name.endswith("/data")
+                or name.endswith("/key_data")
+                or name.endswith("/key_datas")
                 for name in names
             ):
                 raise HubError("archive_invalid", "В архиве нет key_data")

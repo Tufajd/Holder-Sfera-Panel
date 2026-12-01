@@ -43,7 +43,11 @@ class FakeBridge:
 
     def pullResult(self, job_id: str, destination: str) -> str:
         self.pulled.append(job_id)
-        Path(destination).write_bytes(_zip_bytes({"data": b"key", "data#2": b"key2"}))
+        Path(destination).write_bytes(_zip_bytes({
+            "key_data": b"key",
+            "D877F783D5D3EF8C/maps": b"map",
+            "D877F783D5D3EF8Cs": b"data",
+        }))
         return json.dumps({"ok": True, "path": destination})
 
     def delete(self, job_id: str) -> str:
@@ -63,8 +67,12 @@ def _account() -> TdataAccount:
     return TdataAccount(telegram_id=1001, dc_id=2, auth_key=b"k" * 256)
 
 
-def test_validate_tdata_blob_accepts_modern_data() -> None:
-    hub.validate_tdata_blob(_zip_bytes({"data": b"x", "data#2": b"y"}))
+def test_validate_tdata_blob_accepts_modern_key_data() -> None:
+    hub.validate_tdata_blob(_zip_bytes({
+        "key_data": b"x",
+        "D877F783D5D3EF8C/maps": b"m",
+        "D877F783D5D3EF8Cs": b"d",
+    }))
 
 
 def test_validate_tdata_blob_rejects_legacy_free_archive() -> None:
@@ -84,8 +92,8 @@ def test_write_tdata_separate_wraps_account_folders(fake_bridge) -> None:
     blob = hub.write_tdata([_account(), _account()], mode="separate")
     with zipfile.ZipFile(io.BytesIO(blob)) as archive:
         names = set(archive.namelist())
-    assert "account_1/data" in names
-    assert "account_2/data" in names
+    assert "account_1/key_data" in names
+    assert "account_2/key_data" in names
 
 
 def test_read_tdata_extracts_result_json(monkeypatch) -> None:
