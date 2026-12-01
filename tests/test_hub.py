@@ -44,9 +44,9 @@ class FakeBridge:
     def pullResult(self, job_id: str, destination: str) -> str:
         self.pulled.append(job_id)
         Path(destination).write_bytes(_zip_bytes({
-            "key_data": b"key",
-            "D877F783D5D3EF8C/maps": b"map",
-            "D877F783D5D3EF8Cs": b"data",
+            "tdata/key_data": b"key",
+            "tdata/D877F783D5D3EF8C/maps": b"map",
+            "tdata/D877F783D5D3EF8Cs": b"data",
         }))
         return json.dumps({"ok": True, "path": destination})
 
@@ -92,8 +92,8 @@ def test_write_tdata_separate_wraps_account_folders(fake_bridge) -> None:
     blob = hub.write_tdata([_account(), _account()], mode="separate")
     with zipfile.ZipFile(io.BytesIO(blob)) as archive:
         names = set(archive.namelist())
-    assert "account_1/key_data" in names
-    assert "account_2/key_data" in names
+    assert "account_1/tdata/key_data" in names
+    assert "account_2/tdata/key_data" in names
 
 
 def test_read_tdata_extracts_result_json(monkeypatch) -> None:

@@ -160,7 +160,7 @@ object CoreJobs {
         update(context, job.id, state = "running", progress = 82, message = "Упаковываем архив")
         val output = outputFile(context, job.id)
         output.parentFile?.mkdirs()
-        zipDirectory(tdataDir, output)
+        zipDirectory(tdataDir, output, prefix = "tdata/")
         update(
             context,
             job.id,
@@ -185,9 +185,17 @@ object CoreJobs {
         }
         update(context, job.id, state = "running", progress = 28, message = "Распаковываем tdata")
         unzip(input, tdataDir)
+        val nested = File(tdataDir, "tdata")
+        val loadDir = if (
+            File(nested, "key_data").isFile || File(nested, "key_datas").isFile
+        ) {
+            nested
+        } else {
+            tdataDir
+        }
         update(context, job.id, state = "running", progress = 58, message = "Читаем tdata")
         val nativeRequest = JSONObject()
-            .put("dir", tdataDir.absolutePath)
+            .put("dir", loadDir.absolutePath)
             .put("passcode", request.optString("passcode", ""))
         val raw = NativeCore.readTdata(nativeRequest.toString())
         val result = JSONObject(raw)
@@ -344,12 +352,12 @@ object CoreJobs {
         )
     }
 
-    private fun zipDirectory(source: File, target: File) {
+    private fun zipDirectory(source: File, target: File, prefix: String = "") {
         target.parentFile?.mkdirs()
         ZipOutputStream(BufferedOutputStream(FileOutputStream(target))).use { zip ->
             source.walkTopDown().filter { it.isFile }.forEach { file ->
                 val relative = file.relativeTo(source).invariantSeparatorsPath
-                zip.putNextEntry(ZipEntry(relative))
+                zip.putNextEntry(ZipEntry(prefix + relative))
                 FileInputStream(file).use { input -> input.copyTo(zip) }
                 zip.closeEntry()
             }
