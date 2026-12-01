@@ -435,7 +435,7 @@
   <ul class="list">
     {% for item in exports %}
     <li class="check-line">
-      <span class="name">{{ item.name }}</span>
+      <a class="name" href="/settings/exports/{{ item.name }}" data-native-download data-no-spa>{{ item.name }}</a>
       <span class="muted small">{{ (item.size / 1024)|round|int }} КБ · {{ item.at.strftime('%Y-%m-%d %H:%M') }}</span>
     </li>
     {% endfor %}
@@ -590,6 +590,7 @@
   </form>
   {% elif transfer.ok %}
   <ul>{% for line in transfer.lines %}<li>{{ line }}</li>{% endfor %}</ul>
+  {% if transfer.download %}<p><a class="button" href="/settings/exports/{{ transfer.download }}" data-native-download data-no-spa>Скачать архив</a></p>{% endif %}
   <button type="button" data-modal-close>Закрыть</button>
   {% else %}
   <p>{{ transfer.error }}</p>

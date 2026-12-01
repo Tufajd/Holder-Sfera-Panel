@@ -166,7 +166,7 @@ details[open]>summary::after{transform:rotate(-135deg)}
    ============================================================ */
 main{
   width:100%;max-width:var(--wrap);margin:0 auto;
-  padding:30px max(16px,env(safe-area-inset-left)) 56px max(16px,env(safe-area-inset-right));
+  padding:30px max(16px,env(safe-area-inset-right)) 56px max(16px,env(safe-area-inset-left));
 }
 main>*{max-width:100%}
 footer{color:var(--muted);font-size:.75rem;text-align:center;padding:18px 16px max(20px,env(safe-area-inset-bottom))}

@@ -10,7 +10,7 @@ import secrets
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from starlette.responses import Response
 
 from fastapi.responses import RedirectResponse
@@ -555,12 +555,28 @@ async def export_panel(request: Request, deps: AppDeps = Depends(get_deps)) -> R
     """Собрать архив `.holder` и показать итог в окне."""
     await read_form(request)
     try:
-        done = portability.export_panel(deps.db, deps.vault, _avatar_dir(deps))
+        done = await asyncio.to_thread(
+            portability.export_panel, deps.db, deps.vault, _avatar_dir(deps)
+        )
     except ArchiveError as exc:
         return _view(request, deps, status=500, transfer={"ok": False, "title": "Экспорт не выполнен", "error": str(exc)})
     lines = [f"Файл: {done.path.name}", f"Размер: {done.size // 1024} КБ",
              f"Аккаунтов: {done.accounts}", f"Папок: {done.folders}", f"Аватаров: {done.avatars}"]
-    return _view(request, deps, transfer={"ok": True, "title": "Экспорт готов", "lines": lines})
+    return _view(request, deps, transfer={"ok": True, "title": "Экспорт готов",
+                                          "lines": lines, "download": done.path.name})
+
+
+@router.get("/exports/{name}")
+async def download_export(name: str, deps: AppDeps = Depends(get_deps)) -> Response:
+    """Скачать готовый `.holder` из папки экспорта по белому списку имён."""
+    allowed = {item["name"] for item in portability.list_exports(deps.db)}
+    if name not in allowed:
+        raise HTTPException(status_code=404, detail="Архив не найден")
+    path = portability.exports_dir(deps.db) / name
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Архив не найден")
+    return FileResponse(path, media_type="application/octet-stream", filename=name,
+                        headers={"Cache-Control": "no-store"})
 
 
 PENDING_TTL = 3600

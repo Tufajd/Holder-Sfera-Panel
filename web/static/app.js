@@ -335,9 +335,16 @@
       void ink.offsetWidth;
       ink.style.transition = '';
     }
-    var left = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
-    if (nav.scrollWidth > nav.clientWidth) {
-      nav.scrollTo({ left: Math.max(0, left), behavior: animate ? 'smooth' : 'auto' });
+    if (nav.scrollWidth > nav.clientWidth + 4) {
+      var itemLeft = active.offsetLeft;
+      var itemRight = itemLeft + active.offsetWidth;
+      var viewLeft = nav.scrollLeft;
+      var viewRight = viewLeft + nav.clientWidth;
+      if (itemLeft < viewLeft) {
+        nav.scrollTo({ left: Math.max(0, itemLeft - 8), behavior: animate ? 'smooth' : 'auto' });
+      } else if (itemRight > viewRight) {
+        nav.scrollTo({ left: itemRight - nav.clientWidth + 8, behavior: animate ? 'smooth' : 'auto' });
+      }
     }
   }
 
@@ -661,6 +668,10 @@
     main.classList.remove('enter-next', 'enter-prev', 'enter-fade');
     void main.offsetWidth;
     main.classList.add('enter-' + kind);
+    window.clearTimeout(main._enterTimer);
+    main._enterTimer = window.setTimeout(function () {
+      main.classList.remove('enter-next', 'enter-prev', 'enter-fade');
+    }, 460);
   }
 
   function sameOrigin(url) { return url.origin === location.origin; }
@@ -912,9 +923,8 @@
    * и шапка (sticky + backdrop-filter) оказывалась поверх шторки, перекрывая и размывая её верх.
    * Поэтому шторку и подложку переносим в <body>, как и положено оверлею. */
   function portalSheet() {
-    var fresh = $$('main #sheet, main #sheet-back');
-    if (!fresh.length) { return; }
-    $$('body > #sheet, body > #sheet-back').forEach(function (node) { node.remove(); });
+    var fresh = $$('main #sheet, main #sheet-back, main .modal, main .modal-back');
+    $$('body > #sheet, body > #sheet-back, body > .modal, body > .modal-back').forEach(function (node) { node.remove(); });
     fresh.forEach(function (node) { document.body.appendChild(node); });
   }
 
@@ -1919,6 +1929,7 @@
   var exportBound = false;
   var profilesBound = false;
   var packageBound = false;
+  var downloadsBound = false;
 
   function esc(text) {
     return String(text == null ? '' : text).replace(/[&<>"']/g, function (ch) {
@@ -2267,6 +2278,71 @@
       .catch(function () { window.setTimeout(function () { pollExport(jobId); }, 2500); });
   }
 
+  function downloadName(header, fallback) {
+    if (!header) { return fallback; }
+    var star = /filename\*=(?:UTF-8'')?([^;]+)/i.exec(header);
+    if (star) {
+      try { return decodeURIComponent(star[1].trim().replace(/^["']|["']$/g, '')); } catch (e) { /* keep fallback */ }
+    }
+    var plain = /filename="?([^";]+)"?/i.exec(header);
+    return plain ? plain[1].trim() : fallback;
+  }
+
+  function saveBlob(blob, name) {
+    if (window.HolderApp && typeof window.HolderApp.saveBase64 === 'function') {
+      var reader = new FileReader();
+      reader.onloadend = function () {
+        var data = String(reader.result || '');
+        var comma = data.indexOf(',');
+        window.HolderApp.saveBase64(name, blob.type || 'application/octet-stream',
+          comma >= 0 ? data.slice(comma + 1) : data);
+      };
+      reader.readAsDataURL(blob);
+      return;
+    }
+    var link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(function () { URL.revokeObjectURL(link.href); }, 4000);
+  }
+
+  function nativeDownload(url, options) {
+    var settings = Object.assign({ credentials: 'same-origin' }, options || {});
+    return fetch(url, settings).then(function (response) {
+      if (!response.ok) { throw new Error('HTTP ' + response.status); }
+      var header = response.headers.get('Content-Disposition') || '';
+      var fallback = (new URL(url, location.href)).pathname.split('/').pop() || 'holder-download';
+      return response.blob().then(function (blob) {
+        saveBlob(blob, downloadName(header, fallback));
+      });
+    });
+  }
+
+  function initDownloads() {
+    if (downloadsBound) { return; }
+    downloadsBound = true;
+    document.addEventListener('click', function (event) {
+      if (!window.HolderApp) { return; }
+      var link = event.target.closest && event.target.closest('a[data-native-download], a[href*="/download"]');
+      if (!link || link.target || link.hasAttribute('download')) { return; }
+      event.preventDefault();
+      nativeDownload(link.href).catch(function () { window.location.assign(link.href); });
+    }, true);
+    document.addEventListener('submit', function (event) {
+      var form = event.target;
+      if (!window.HolderApp || !form || !form.action || !/\/session$/.test(form.action)) { return; }
+      event.preventDefault();
+      nativeDownload(form.action, {
+        method: 'POST',
+        body: new URLSearchParams(new FormData(form)),
+        headers: FETCH_HEADERS
+      }).catch(function () { toast('Не удалось скачать файл', 'error'); });
+    }, true);
+  }
+
   function initDeviceProfiles() {
     if (profilesBound) { return; }
     profilesBound = true;
@@ -2325,6 +2401,7 @@
     initAccountViews();
     initDiagnostics();
     initExport();
+    initDownloads();
     initDeviceProfiles();
     initPackageImport();
     portalSheet();

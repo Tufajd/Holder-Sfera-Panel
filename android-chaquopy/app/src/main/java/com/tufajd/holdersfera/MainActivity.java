@@ -10,11 +10,13 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.Settings;
+import android.util.Base64;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -89,6 +91,7 @@ public class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        webView.addJavascriptInterface(new DownloadBridge(), "HolderApp");
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
@@ -418,6 +421,57 @@ public class MainActivity extends Activity {
         }
         name = name.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
         return name.isEmpty() ? "holder-export" : name;
+    }
+
+    private static String safeName(String name) {
+        if (name == null || name.isEmpty()) {
+            return "holder-download";
+        }
+        String clean = name.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+        return clean.isEmpty() ? "holder-download" : clean;
+    }
+
+    private static File uniqueFile(File dir, String name) {
+        File out = new File(dir, name);
+        if (!out.exists()) {
+            return out;
+        }
+        String base = name;
+        String ext = "";
+        int dot = name.lastIndexOf('.');
+        if (dot > 0) {
+            base = name.substring(0, dot);
+            ext = name.substring(dot);
+        }
+        int i = 1;
+        while (out.exists()) {
+            out = new File(dir, base + " (" + i + ")" + ext);
+            i++;
+        }
+        return out;
+    }
+
+    public class DownloadBridge {
+        @JavascriptInterface
+        public void saveBase64(String name, String mime, String data) {
+            try {
+                byte[] bytes = Base64.decode(data, Base64.DEFAULT);
+                File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                if (!dir.exists()) {
+                    dir.mkdirs();
+                }
+                File out = uniqueFile(dir, safeName(name));
+                try (FileOutputStream fos = new FileOutputStream(out)) {
+                    fos.write(bytes);
+                }
+                runOnUiThread(() -> Toast.makeText(MainActivity.this,
+                        "Сохранено: " + out.getName(), Toast.LENGTH_LONG).show());
+            } catch (Exception e) {
+                Log.w(TAG, "saveBase64 failed", e);
+                runOnUiThread(() -> Toast.makeText(MainActivity.this,
+                        "Не удалось сохранить файл", Toast.LENGTH_LONG).show());
+            }
+        }
     }
 
     @Override
