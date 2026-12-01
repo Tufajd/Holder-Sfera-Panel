@@ -78,7 +78,7 @@ html[data-theme="seed"][style*="color-scheme: light"]{color-scheme:light}
    ============================================================ */
 *,*::before,*::after{box-sizing:border-box}
 [hidden]{display:none!important}
-html{-webkit-text-size-adjust:100%;text-size-adjust:100%;scroll-padding-top:120px;font-size:100%}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;scroll-padding-top:120px;font-size:100%;overflow-x:clip}
 body{
   margin:0;min-height:100vh;min-height:100dvh;
   font:400 .9375rem/1.55 var(--font);
@@ -127,7 +127,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:26px 0}
 .brand{display:inline-flex;align-items:center;gap:9px;flex:none;font-weight:650;font-size:1.0625rem;letter-spacing:-.02em;white-space:nowrap}
 .brand-logo{width:26px;height:26px;border-radius:7px;flex:none;object-fit:cover;display:block}
 .top .inline{margin-left:auto}
-#nav{position:relative;order:3;flex:1 0 100%;display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none;padding:2px}
+#nav{position:relative;order:3;flex:1 0 100%;display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;-ms-overflow-style:none;padding:2px}
 #nav::-webkit-scrollbar{display:none}
 .nav-ink{
   position:absolute;left:0;top:0;z-index:0;border-radius:999px;
@@ -371,14 +371,14 @@ table.kv th{text-align:left;color:var(--muted);font-weight:400;width:40%;padding
 table.kv td{padding:9px 0;overflow-wrap:anywhere}
 table.log{font-size:.8125rem}
 table.log th{text-align:left;color:var(--muted);font-weight:500;padding:9px 6px;font-size:.75rem;letter-spacing:.03em;text-transform:uppercase}
-table.log td{padding:8px 6px;border-top:1px solid var(--line-soft);vertical-align:top}
+table.log td{padding:8px 6px;border-top:1px solid var(--line-soft);vertical-align:top;overflow-wrap:anywhere}
 table.log tr{transition:background-color .16s}
 table.log tr:hover{background:color-mix(in srgb,var(--text) 3.5%,transparent)}
 .lvl{font-size:.6875rem;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid var(--line);text-transform:uppercase;letter-spacing:.03em}
 .lvl.info{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 35%,transparent)}
 .lvl.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 35%,transparent)}
 .lvl.error{color:var(--err);border-color:color-mix(in srgb,var(--err) 35%,transparent)}
-.table-box{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.table-box{overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
 
 /* ============================================================
    9. Страница аккаунта
@@ -539,7 +539,7 @@ table.kv th,table.kv td{overflow-wrap:anywhere}
 /* ============================================================
    13. Тепловая карта
    ============================================================ */
-.heat{display:grid;grid-template-columns:repeat(10,1fr)!important;gap:5px}
+.heat{display:grid;grid-template-columns:repeat(10,minmax(0,1fr))!important;gap:5px}
 .heat-box{overflow:visible}
 .cell{position:relative;display:block;aspect-ratio:1;border-radius:5px;background:var(--muted);transition:transform .16s var(--ease),box-shadow .2s}
 .cell.lvl-ok{background:var(--ok)}
@@ -554,9 +554,9 @@ table.kv th,table.kv td{overflow-wrap:anywhere}
   width:max-content;max-width:240px;padding:8px 10px;border-radius:var(--r-xs);
   background:var(--panel);color:var(--text);border:1px solid var(--line);box-shadow:var(--shadow-md);
   font-size:.75rem;line-height:1.4;white-space:pre-line;text-align:left;
-  opacity:0;pointer-events:none;transition:opacity .16s,transform .16s;z-index:20;
+  opacity:0;pointer-events:none;transition:opacity .16s,transform .16s;z-index:20;display:none;
 }
-.heat .cell:hover::after,.heat .cell:focus-visible::after{opacity:1;transform:translateX(-50%)}
+.heat .cell:hover::after,.heat .cell:focus-visible::after{display:block;opacity:1;transform:translateX(-50%)}
 .heat .cell.edge-l::after{left:0;transform:none}
 .heat .cell.edge-r::after{left:auto;right:0;transform:none}
 .cell.next{
