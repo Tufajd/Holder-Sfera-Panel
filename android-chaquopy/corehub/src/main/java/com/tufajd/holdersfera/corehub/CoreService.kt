@@ -51,9 +51,14 @@ class CoreService : Service() {
             } else {
                 startForeground(notificationId, notification)
             }
-        } catch (error: Throwable) {
-            CoreJobs.fail(this, id, error.message ?: "foreground service unavailable")
-            stopSelf(startId)
+        } catch (_: Throwable) {
+            Thread({
+                try {
+                    CoreJobs.run(applicationContext, id)
+                } finally {
+                    stopSelf(startId)
+                }
+            }, "corehub-job").start()
             return START_NOT_STICKY
         }
         Thread({

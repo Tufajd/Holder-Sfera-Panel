@@ -80,16 +80,11 @@ object CoreJobs {
         return try {
             CoreService.start(context, id)
             JSONObject().put("ok", true).put("id", id).toString()
-        } catch (error: Throwable) {
-            update(
-                context,
-                id,
-                state = "failed",
-                progress = 100,
-                message = "Ошибка",
-                error = error.message ?: "service start failed",
-            )
-            JSONObject().put("ok", false).put("error", "service_start_failed").put("id", id).toString()
+        } catch (_: Throwable) {
+            Thread({
+                CoreJobs.run(context.applicationContext, id)
+            }, "corehub-job-fallback").start()
+            JSONObject().put("ok", true).put("id", id).toString()
         }
     }
 
@@ -187,7 +182,9 @@ object CoreJobs {
         unzip(input, tdataDir)
         val nested = File(tdataDir, "tdata")
         val loadDir = if (
-            File(nested, "key_data").isFile || File(nested, "key_datas").isFile
+            File(nested, "data").isFile ||
+            File(nested, "key_data").isFile ||
+            File(nested, "key_datas").isFile
         ) {
             nested
         } else {
