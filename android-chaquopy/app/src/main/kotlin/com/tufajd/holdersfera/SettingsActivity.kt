@@ -647,8 +647,9 @@ private fun StorageTab(
 
 @Composable
 private fun DirField(state: SettingsState) {
-    val mono = remember(MaterialTheme.typography) {
-        MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+    val typography = MaterialTheme.typography
+    val mono = remember(typography) {
+        typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
     }
     val invalid = state.dir.trim().isNotEmpty() && !state.dir.trim().startsWith("/")
     OutlinedTextField(
@@ -670,8 +671,9 @@ private fun DirField(state: SettingsState) {
 @Composable
 private fun ExportsRow(state: SettingsState) {
     val scheme = MaterialTheme.colorScheme
-    val mono = remember(MaterialTheme.typography) {
-        MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+    val typography = MaterialTheme.typography
+    val mono = remember(typography) {
+        typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
     }
     Surface(
         shape = RoundedCornerShape(16.dp),
