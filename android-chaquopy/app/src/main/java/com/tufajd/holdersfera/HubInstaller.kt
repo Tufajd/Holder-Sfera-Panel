@@ -46,7 +46,6 @@ object HubInstaller {
         val params = PackageInstaller.SessionParams(
             PackageInstaller.SessionParams.MODE_FULL_INSTALL,
         )
-        params.setInstallLocation(PackageInstaller.SessionParams.INSTALL_LOCATION_INTERNAL_ONLY)
         if (isInstalled(activity)) {
             params.setAppPackageName(HUB_PACKAGE)
         }
