@@ -6,6 +6,10 @@ on:
     branches: ["feat/chaquopy-phaseB"]
     paths:
       - "android-chaquopy/**"
+      - "main.py"
+      - "core/**"
+      - "web/**"
+      - "database/migrations/**"
       - ".github/workflows/android-chaquopy.yml"
 
 env:
