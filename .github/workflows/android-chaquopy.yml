@@ -41,10 +41,10 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build debug APK
-        run: gradle -p android-chaquopy assembleDebug --stacktrace --no-daemon
+      - name: Build release APK
+        run: gradle -p android-chaquopy assembleRelease --stacktrace --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
-          name: holder-sfera-chaquopy-debug
-          path: android-chaquopy/app/build/outputs/apk/debug/*.apk
+          name: holder-sfera-chaquopy-release
+          path: android-chaquopy/app/build/outputs/apk/release/*.apk

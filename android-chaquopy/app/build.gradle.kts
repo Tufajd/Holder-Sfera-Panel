@@ -45,8 +45,8 @@ android {
         applicationId = "com.tufajd.holdersfera"
         minSdk = 24
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.0-beta-b8"
+        versionCode = 9
+        versionName = "1.0-beta-b9"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -58,8 +58,13 @@ android {
             signingConfig = signingConfigs.getByName("shared")
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.getByName("shared")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 
