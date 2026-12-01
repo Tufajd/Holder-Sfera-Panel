@@ -15,6 +15,7 @@ on:
 env:
   ANDROID_HOME: /usr/local/lib/android/sdk
   ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+  ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/27.0.12077973
 
 jobs:
   build:
@@ -27,24 +28,55 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: actions/setup-python@v5
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          python-version: "3.12"
+          gradle-version: "8.9"
 
       - name: Android SDK licenses and packages
         run: |
           SDK="$ANDROID_HOME"
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;27.0.12077973"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          gradle-version: "8.9"
+          toolchain: "1.89.0"
+          targets: "aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android"
 
-      - name: Build release APK
-        run: gradle -p android-chaquopy assembleRelease --stacktrace --no-daemon
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build native core
+        working-directory: android-chaquopy/corehub-rust
+        run: |
+          cargo ndk \
+            -t arm64-v8a \
+            -t armeabi-v7a \
+            -t x86 \
+            -t x86_64 \
+            -o ../corehub/src/main/jniLibs \
+            build --release
+
+      - name: Build release APKs
+        run: gradle -p android-chaquopy :corehub:assembleRelease :app:assembleRelease --stacktrace --no-daemon
+
+      - name: Verify APK ABIs
+        run: |
+          echo "Panel:"
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging android-chaquopy/app/build/outputs/apk/release/*.apk | grep -E "package:|native-code|application-icon" || true
+          echo "Hub:"
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging android-chaquopy/corehub/build/outputs/apk/release/*.apk | grep -E "package:|native-code|application-icon" || true
+          echo "Embedded hub:"
+          unzip -l android-chaquopy/app/build/outputs/apk/release/*.apk | grep corehub.apk || true
+          echo "Hub signature:"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs android-chaquopy/corehub/build/outputs/apk/release/*.apk || true
 
       - uses: actions/upload-artifact@v4
         with:
           name: holder-sfera-chaquopy-release
           path: android-chaquopy/app/build/outputs/apk/release/*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: holder-core-hub-release
+          path: android-chaquopy/corehub/build/outputs/apk/release/*.apk

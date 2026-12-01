@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Holder Core</string>
+    <string name="channel_jobs">Задачи ядра</string>
+    <string name="job_channel_description">Конвертация и запись tdata</string>
+    <string name="job_running">Ядро работает</string>
+    <string name="job_finished">Задача завершена</string>
+</resources>

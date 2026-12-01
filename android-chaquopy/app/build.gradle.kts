@@ -21,11 +21,20 @@ val stageBackend = tasks.register<Sync>("stageBackend") {
     into(layout.buildDirectory.dir("generated/holderAssets/holder-app"))
 }
 
+val stageCoreHub = tasks.register<Sync>("stageCoreHub") {
+    dependsOn(":corehub:assembleRelease")
+    from(project(":corehub").layout.buildDirectory.dir("outputs/apk/release")) {
+        include("*.apk")
+        rename { "corehub.apk" }
+    }
+    into(layout.buildDirectory.dir("generated/corehubAssets"))
+}
+
 tasks.matching { it.name.contains("Assets") }.configureEach {
-    dependsOn(stageBackend)
+    dependsOn(stageBackend, stageCoreHub)
 }
 tasks.named("preBuild") {
-    dependsOn(stageBackend)
+    dependsOn(stageBackend, stageCoreHub)
 }
 
 android {
@@ -45,11 +54,11 @@ android {
         applicationId = "com.tufajd.holdersfera"
         minSdk = 24
         targetSdk = 34
-        versionCode = 10
-        versionName = "1.0-beta-b10"
+        versionCode = 11
+        versionName = "1.0-beta-b11"
 
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
         }
     }
 
@@ -84,13 +93,14 @@ android {
     sourceSets {
         getByName("main") {
             assets.srcDir(layout.buildDirectory.dir("generated/holderAssets"))
+            assets.srcDir(layout.buildDirectory.dir("generated/corehubAssets"))
         }
     }
 }
 
 chaquopy {
     defaultConfig {
-        version = "3.12"
+        version = "3.11"
         pip {
             install("wheels/pyaes-1.6.1-py3-none-any.whl")
             install("fastapi")
@@ -123,4 +133,5 @@ dependencies {
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
     implementation("androidx.fragment:fragment:1.8.3")
     implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.core:core-ktx:1.13.1")
 }

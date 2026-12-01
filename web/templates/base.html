@@ -35,7 +35,7 @@
     <a href="/settings" data-page="settings" class="{{ 'on' if page == 'settings' else '' }}">Настройки</a>
     {% if viewer_admin or guest_policy.logs %}<a href="/logs" data-page="logs" class="{{ 'on' if page == 'logs' else '' }}">Журнал</a>{% endif %}
     {% if viewer_admin %}<a href="/diagnostics" data-page="diagnostics" class="{{ 'on' if page == 'diagnostics' else '' }}">Диагностика</a>{% endif %}
-    {% if viewer_admin %}<a href="/expert" data-page="expert" class="{{ 'on' if page == 'expert' else '' }}">Эксперт</a>{% endif %}
+    {% if viewer_admin %}<a href="/expert" data-page="expert" class="{{ 'on' if page == 'expert' else '' }}">Конвертеры</a>{% endif %}
   </nav>
   <form method="post" action="/logout" class="inline">
     <input type="hidden" name="csrf" value="{{ csrf }}">

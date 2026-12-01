@@ -99,3 +99,104 @@ def test_installer_passes_final_wheel_not_download_temp_path() -> None:
     assert 'wheel_download_path.replace(wheel_path)' in source
     assert '"--no-index", "--no-deps", str(wheel_path)' in source
     assert 'str(wheel_download_path), timeout=180' not in source
+
+
+def test_release_candidates_rotate_github_sources() -> None:
+    from core.converters.registry import release_candidates
+
+    sources = release_candidates("https://api.github.com/repos/o/r/releases/latest")
+    assert [kind for kind, _ in sources] == ["releases", "tags", "redirect"]
+    assert sources[1][1].endswith("/repos/o/r/tags?per_page=1")
+    assert sources[2][1] == "https://github.com/o/r/releases/latest"
+    assert release_candidates(None) == ()
+
+
+def test_release_check_falls_back_to_tags_api(tmp_path: Path) -> None:
+    import asyncio
+
+    import httpx
+
+    manager = ConverterManager(tmp_path)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "nazar220160/TGConvertor/releases/latest" in url:
+            return httpx.Response(404, request=request, json={"message": "Not Found"})
+        if "nazar220160/TGConvertor/tags" in url:
+            return httpx.Response(200, request=request, json=[{"name": "v0.4.0"}])
+        if "pypi.org" in url:
+            return httpx.Response(200, request=request, json={"info": {"version": "0.3.0"}})
+        return httpx.Response(200, request=request,
+                              json={"tag_name": "v2.0.0", "html_url": "https://example.test"})
+
+    async def run() -> dict:
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport, follow_redirects=True) as client:
+            return await manager.check_updates(force=True, client=client)
+
+    result = asyncio.run(run())
+    row = next(item for item in result["converters"] if item["id"] == "tgconvertor")
+    assert result["succeeded"] == 3
+    assert all(item["ok"] for item in result["results"])
+    assert all(item["error"] is None for item in result["results"])
+    assert row["latest_version"] == "0.4.0"
+    assert row["release_source"] == "tags"
+    assert row["repository"] == "https://github.com/nazar220160/TGConvertor"
+    assert row["pypi_version"] == "0.3.0"
+    assert manager._last_check > 0
+
+
+def test_failed_check_does_not_start_cooldown(tmp_path: Path) -> None:
+    import asyncio
+
+    import httpx
+
+    manager = ConverterManager(tmp_path)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, request=request, text="unavailable")
+
+    async def run() -> dict:
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport, follow_redirects=True) as client:
+            return await manager.check_updates(force=True, client=client)
+
+    result = asyncio.run(run())
+    assert result["succeeded"] == 0
+    assert all(not item["ok"] for item in result["results"])
+    assert all(item["error"] for item in result["results"])
+    assert manager._last_check == 0
+    assert result["cooldown_seconds"] == 0
+
+
+def test_installed_converter_keeps_working_after_newer_release(tmp_path: Path) -> None:
+    manager = ConverterManager(tmp_path)
+    fake_python = tmp_path / "venv" / "bin" / "python"
+    fake_python.parent.mkdir(parents=True)
+    fake_python.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    manager._states["tgconvertor"] = {
+        "installed_version": "0.3.0",
+        "active_python": str(fake_python),
+        "latest_version": "0.4.0",
+        "release_error": None,
+    }
+    row = next(x for x in manager.catalog()["converters"] if x["id"] == "tgconvertor")
+    assert row["status"] == "installed"
+    assert row["update_available"] is True
+    assert row["can_select"] is True
+    assert manager.converter_python("tgconvertor") == fake_python
+    assert manager.select("tgconvertor")["selected_converter"] == "tgconvertor"
+
+
+def test_embedded_environment_disables_wheel_install(tmp_path: Path, monkeypatch) -> None:
+    import asyncio
+
+    import pytest
+
+    monkeypatch.setattr("core.converters.manager.install_capable", lambda: False)
+    manager = ConverterManager(tmp_path)
+    row = next(x for x in manager.catalog()["converters"] if x["id"] == "tgconvertor")
+    assert row["install_supported"] is False
+    assert manager.catalog()["install_supported"] is False
+    with pytest.raises(ValueError, match="Termux"):
+        asyncio.run(manager.install("tgconvertor"))

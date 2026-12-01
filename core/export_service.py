@@ -297,20 +297,45 @@ class ExportService:
                     ) from exc
             if not accounts:
                 raise ExportError("EXPORT_SOURCE_INVALID", "Нет аккаунтов с telegram_id.", stage="source")
-            try:
-                blob = await asyncio.to_thread(
-                    write_archive, accounts, passcode=passcode, mode=mode
-                )
-            except TDataConversionError as exc:
-                raise ExportError(
-                    "EXPORT_VALIDATION_FAILED", "TData не прошёл самопроверку.",
-                    stage="selfcheck",
-                ) from exc
-            validate_tdata_archive(blob, len(accounts), mode=mode, stage="archive")
+            from core import hub
+            use_hub = False
+            use_hub = await asyncio.to_thread(hub.available)
+            if use_hub:
+                try:
+                    blob = await hub.write_tdata_async(
+                        accounts, passcode=passcode, mode=mode
+                    )
+                    hub.validate_tdata_blob(blob)
+                except hub.HubError as exc:
+                    raise ExportError(
+                        "EXPORT_HUB_FAILED",
+                        f"Core Hub не собрал tdata: {exc.message}",
+                        stage="tdata",
+                    ) from exc
+            else:
+                if await asyncio.to_thread(hub.is_android):
+                    raise ExportError(
+                        "EXPORT_HUB_UNAVAILABLE",
+                        "Ядро Core Hub не установлено или не отвечает.",
+                        stage="tdata",
+                    )
+                try:
+                    blob = await asyncio.to_thread(
+                        write_archive, accounts, passcode=passcode, mode=mode
+                    )
+                except TDataConversionError as exc:
+                    raise ExportError(
+                        "EXPORT_VALIDATION_FAILED", "TData не прошёл самопроверку.",
+                        stage="selfcheck",
+                    ) from exc
+                validate_tdata_archive(blob, len(accounts), mode=mode, stage="archive")
         except Exception as exc:  # noqa: BLE001
             self._fail(job_id, exc, len(account_ids), actor, "tdata")
             return
-        await self._save(job_id, blob, "tdata", len(accounts), actor, started, mode)
+        await self._save(
+            job_id, blob, "tdata", len(accounts), actor, started, mode,
+            validation="hub" if use_hub else "legacy",
+        )
 
     # --- внешние форматы TGConvertor ---------------------------------
 
@@ -460,7 +485,7 @@ class ExportService:
 
     async def _save(
         self, job_id: str, blob: bytes, kind: str, total: int, actor: str, started: float,
-        mode: str = "single_common",
+        mode: str = "single_common", validation: str = "legacy",
     ) -> None:
         folder = self._settings.exports_dir
         folder.mkdir(parents=True, exist_ok=True)
@@ -481,6 +506,8 @@ class ExportService:
                 self._validate_converted_archive(
                     converted_blob, total, kind.split(":", 1)[1], encrypted=is_encrypted,
                 )
+            elif kind == "tdata" and validation == "hub":
+                pass
             else:
                 validate_written_file(tmp, kind=kind, accounts=total, mode=mode)
             tmp.replace(target)

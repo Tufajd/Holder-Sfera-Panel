@@ -292,7 +292,7 @@ class SettingsActivity : ComponentActivity() {
     }
 
     private fun restart() {
-        val intent = Intent(this, MainActivity::class.java)
+        val intent = Intent(this, GateActivity::class.java)
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         var flags = PendingIntent.FLAG_CANCEL_CURRENT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {

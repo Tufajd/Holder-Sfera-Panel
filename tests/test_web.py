@@ -1405,3 +1405,40 @@ def test_dashboard_heat_map_has_one_cell_per_account(client, db, vault):
     assert f'href="/accounts/{ok_id}"' in page and "lvl-ok" in page and "lvl-idle" in page
     assert "последняя проверка" in page
     assert "page-board{background" not in client.get("/static/style.css").text.replace(" ", "")
+
+
+# --- конвертеры ------------------------------------------------------
+
+
+def test_expert_page_renders_main_interface_layout(client):
+    login(client)
+    page = client.get("/expert")
+    assert page.status_code == 200
+    assert "<h1>Конвертеры</h1>" in page.text
+    assert 'id="converter-grid"' in page.text
+    assert 'id="converter-install-progress"' in page.text
+    assert "expert-hero" not in page.text
+    assert ">Конвертеры</a>" in page.text
+
+
+def test_converter_catalog_lists_engines(client):
+    login(client)
+    response = client.get("/api/converters/catalog")
+    assert response.status_code == 200
+    data = response.json()
+    ids = {row["id"] for row in data["converters"]}
+    assert ids == {"holder-native", "tgconvertor", "opentele2", "android-teleporter"}
+    assert data["selected_converter"] in ids
+
+
+def test_converter_select_requires_csrf(client):
+    login(client)
+    denied = client.post("/api/converters/select", json={"converter_id": "holder-native"})
+    assert denied.status_code == 403
+    allowed = client.post(
+        "/api/converters/select",
+        json={"converter_id": "holder-native"},
+        headers={"x-csrf-token": csrf(client)},
+    )
+    assert allowed.status_code == 200
+    assert allowed.json()["selected_converter"] == "holder-native"

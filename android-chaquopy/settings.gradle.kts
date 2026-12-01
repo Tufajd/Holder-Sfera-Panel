@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "HolderSferaChaquopy"
 include(":app")
+include(":corehub")

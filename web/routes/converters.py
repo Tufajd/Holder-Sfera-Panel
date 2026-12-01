@@ -10,6 +10,7 @@ from typing import AsyncIterator
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from core import hub as hub_client
 from core.converters.manager import ConverterManager
 from web import security
 from web.deps import AppDeps, get_deps
@@ -100,6 +101,36 @@ async def select_converter(request: Request):
         return JSONResponse(manager_for(request).select(str(converter_id or "")))
     except (ValueError, RuntimeError) as exc:
         return JSONResponse({"error": str(exc)}, status_code=409)
+
+
+@router.get("/api/converters/hub")
+async def hub_status(request: Request):
+    if not _admin(request):
+        return JSONResponse({"error": "admin_required"}, status_code=403)
+    return JSONResponse(await asyncio.to_thread(_hub_payload))
+
+
+@router.post("/api/converters/hub/check")
+async def hub_check(request: Request):
+    if not _admin(request):
+        return JSONResponse({"error": "admin_required"}, status_code=403)
+    if not csrf_ok(request):
+        return JSONResponse({"error": "csrf"}, status_code=403)
+    return JSONResponse(await asyncio.to_thread(_hub_payload))
+
+
+def _hub_payload() -> dict:
+    info = hub_client.ping()
+    return {
+        "host": "android" if hub_client.is_android() else "desktop",
+        "ok": info.ok,
+        "api": info.api,
+        "version": info.version,
+        "core": info.core,
+        "core_version": info.core_version,
+        "main_sig_ok": info.main_sig_ok,
+        "error": info.error,
+    }
 
 
 @router.get("/api/converters/events")

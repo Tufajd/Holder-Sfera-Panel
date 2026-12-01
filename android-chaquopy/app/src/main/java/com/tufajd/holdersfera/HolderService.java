@@ -79,7 +79,7 @@ public class HolderService extends Service {
         }
         startForeground(NOTIF_SERVICE, buildServiceNotification(this));
         ensureBackend();
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     @Override
@@ -115,7 +115,7 @@ public class HolderService extends Service {
                 ? "Сервер работает · " + cfg.baseUrl()
                 : "Панель: " + cfg.baseUrl();
 
-        Intent open = new Intent(context, MainActivity.class);
+        Intent open = new Intent(context, GateActivity.class);
         open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent openPi = PendingIntent.getActivity(context, 1, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -198,7 +198,7 @@ public class HolderService extends Service {
         }
         ensureChannels(context);
 
-        Intent open = new Intent(context, MainActivity.class);
+        Intent open = new Intent(context, GateActivity.class);
         open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent openPi = PendingIntent.getActivity(context, 10 + id, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);

@@ -1,51 +1,60 @@
 {% extends "base.html" %}
-{% block title %}Эксперт хранилища · Holder Sfera{% endblock %}
+{% block title %}Конвертеры · Holder Sfera{% endblock %}
 {% block content %}
-<section class="expert-hero">
-  <div class="expert-hero-copy">
-    <p class="eyebrow">HOLDER SFERA <span>/</span> STORAGE CONTROL</p>
-    <h1>Эксперт хранилища</h1>
-    <p>Управление форматами, совместимостью и внешними конвертерами в одном месте.</p>
-    <div class="expert-hero-tags">
-      <span><i></i> Локальная панель</span>
-      <span>4 движка в каталоге</span>
+<h1>Конвертеры</h1>
+<p class="muted small">Форматы сессий и внешние движки. Релизы проверяются по GitHub, установка идёт в отдельное окружение и не меняет зависимости панели.</p>
+
+<section class="panel" id="core-hub-panel">
+  <div class="converter-panel-top">
+    <div>
+      <h2>Core Hub</h2>
+      <p class="muted small" id="core-hub-status" aria-live="polite">Проверяем нативное ядро…</p>
     </div>
+    <button type="button" class="mini secondary" id="core-hub-check">Проверить ядро</button>
   </div>
-  <div class="expert-hero-action">
-    <div class="expert-sync-mark" aria-hidden="true">
-      <svg viewBox="0 0 48 48" fill="none"><path d="M38 17A15 15 0 0 0 11 13l-3 4m0 0v-8m0 8h8M10 31a15 15 0 0 0 27 4l3-4m0 0v8m0-8h-8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <p class="muted small" id="core-hub-detail">Нативный OpenTele2 работает в отдельном приложении и проверяется по подписи.</p>
+</section>
+
+<section class="panel" id="converter-runtime">
+  <div class="converter-panel-top">
+    <div>
+      <h2>Среда и обновления</h2>
+      <p class="muted small" id="converter-platform" aria-live="polite">Определение платформы…</p>
     </div>
-    <button type="button" class="expert-check-button" id="converter-check">Проверить обновления <span aria-hidden="true">↗</span></button>
-    <span class="expert-cooldown" id="converter-cooldown">Проверка GitHub не выполнялась</span>
+    <button type="button" class="mini secondary" id="converter-check">Проверить обновления</button>
   </div>
-</section>
-
-<section class="expert-environment">
-  <div class="expert-env-icon" aria-hidden="true">⌘</div>
-  <div><strong>Среда выполнения</strong><span id="converter-platform" aria-live="polite">Определение платформы…</span></div>
-  <span class="expert-env-state"><i></i> Локально</span>
-</section>
-
-<div class="expert-catalog-heading">
-  <div><p class="eyebrow">CONVERTER CATALOG</p><h2>Доступные движки</h2></div>
-  <span>01 — 04</span>
-</div>
-<div class="converter-grid" id="converter-grid" aria-live="polite">
-  <div class="panel converter-loading">Загрузка каталога конвертеров…</div>
-</div>
-<section class="converter-install-progress" id="converter-install-progress" hidden aria-live="polite">
-  <div class="converter-install-top"><strong id="converter-install-title">Установка конвертера</strong><span id="converter-install-percent">0%</span></div>
-  <p id="converter-install-message">Подготовка…</p>
-  <div class="converter-install-track"><span id="converter-install-bar"></span></div>
-  <details id="converter-install-log" hidden><summary>Журнал установки</summary><pre id="converter-install-log-text"></pre></details>
-</section>
-
-<section class="expert-integrity-note">
-  <div class="expert-note-symbol" aria-hidden="true">i</div>
-  <div>
-    <h2>Совместимость и безопасность обновлений</h2>
-    <p>Проверка обращается к официальным GitHub Releases. Если GitHub недоступен, это не считается отсутствием обновления. Установка внешних пакетов требует проверки контрольной суммы, совместимости с платформой и интеграционного теста адаптера.</p>
-    <p class="small" id="converter-check-result">TGConvertor устанавливается в отдельное окружение Termux и не меняет зависимости самой панели. OpenTele2 и AndroidTelePorter подключаются отдельными этапами.</p>
+  <div class="converter-line">
+    <span class="converter-dot" id="converter-stream-dot" aria-hidden="true"></span>
+    <span class="muted small" id="converter-stream">Подключение к потоку обновлений…</span>
+    <span class="muted small" id="converter-cooldown">Проверка GitHub не выполнялась</span>
   </div>
+  <p class="small" id="converter-check-result" role="status">Готово к проверке релизов.</p>
+</section>
+
+<div class="converter-section-head">
+  <h2>Доступные движки</h2>
+  <span class="muted small" id="converter-count">···</span>
+</div>
+<div class="converter-grid" id="converter-grid" aria-live="polite" aria-busy="true">
+  <div class="panel converter-empty">Загрузка каталога…</div>
+</div>
+
+<section class="panel converter-progress" id="converter-install-progress" hidden aria-live="polite">
+  <div class="converter-panel-top">
+    <h2 id="converter-install-title">Установка TGConvertor</h2>
+    <span class="converter-progress-percent" id="converter-install-percent">0%</span>
+  </div>
+  <p class="muted small" id="converter-install-message">Подготовка…</p>
+  <div class="converter-track"><span id="converter-install-bar"></span></div>
+  <details id="converter-install-log" hidden>
+    <summary>Журнал установки</summary>
+    <pre id="converter-install-log-text"></pre>
+  </details>
+</section>
+
+<section class="panel">
+  <h2>Совместимость и безопасность</h2>
+  <p class="muted small">Проверка идёт по официальным GitHub Releases, API тегов и HTML-редиректу релиза, а версия пакета сверяется с PyPI. Недоступность GitHub не означает отсутствие обновления: в карточке видно, какой источник ответил последним.</p>
+  <p class="muted small">TGConvertor ставится в отдельное окружение с проверкой SHA-256 и smoke-тестом; версии закреплены вручную. OpenTele2 и AndroidTelePorter подключаются отдельными этапами.</p>
 </section>
 {% endblock %}

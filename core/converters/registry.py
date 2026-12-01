@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass
 
 
@@ -35,6 +36,31 @@ class ConverterSpec:
         data.pop("wheel_filename", None)
         data.pop("wheel_sha256", None)
         return data
+
+
+GITHUB_RELEASE_API = re.compile(
+    r"https://api\.github\.com/repos/([^/]+)/([^/]+)/releases/latest"
+)
+
+
+def release_candidates(release_api: str | None) -> tuple[tuple[str, str], ...]:
+    """Официальные источники релиза по порядку.
+
+    GitHub Releases API может упереться в лимит или отдать 404 после
+    переименования репозитория. Тогда пробуем API тегов и HTML-редирект
+    /releases/latest, чтобы получить тег, а не ложное «обновлений нет».
+    """
+    if not release_api:
+        return ()
+    match = GITHUB_RELEASE_API.fullmatch(release_api)
+    if not match:
+        return (("releases", release_api),)
+    owner, repo = match.groups()
+    return (
+        ("releases", release_api),
+        ("tags", f"https://api.github.com/repos/{owner}/{repo}/tags?per_page=1"),
+        ("redirect", f"https://github.com/{owner}/{repo}/releases/latest"),
+    )
 
 
 CONVERTERS: tuple[ConverterSpec, ...] = (

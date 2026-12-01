@@ -4,25 +4,46 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import importlib.util
 import json
 import logging
 import os
 import platform
+import re
 import shutil
 import sys
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import httpx
 
-from .registry import BY_ID, CONVERTERS
+from .registry import BY_ID, CONVERTERS, release_candidates
 
 log = logging.getLogger(__name__)
 COOLDOWN_SECONDS = 3600
 PYPI_JSON = "https://pypi.org/pypi/tgconvertor/0.3.0/json"
+PYPI_PROJECT_JSON = "https://pypi.org/pypi/tgconvertor/json"
 TGCONVERTOR_VERSION = "0.3.0"
 MAX_WHEEL_BYTES = 2 * 1024 * 1024
+
+
+def _repo_from_url(url: str) -> str | None:
+    match = re.search(r"/repos/([^/]+)/([^/]+)(?:/|$)", url)
+    return f"https://github.com/{match.group(1)}/{match.group(2)}" if match else None
+
+
+def install_capable() -> bool:
+    """Может ли эта платформа создать отдельный venv для конвертера.
+
+    Во встроенном Android-интерпретаторе venv недоступен: там нет полноценного
+    pip и запускается app_process. В Termux/Linux установка работает.
+    """
+    executable = Path(sys.executable)
+    if not executable.is_file() or executable.name in {"app_process", "app_process64"}:
+        return False
+    return importlib.util.find_spec("venv") is not None
 
 
 class ConverterManager:
@@ -69,12 +90,58 @@ class ConverterManager:
 
     def converter_python(self, converter_id: str) -> Path | None:
         if converter_id == "tgconvertor":
-            state = self._states.get(converter_id, {})
-            latest = str(state.get("latest_version") or "").lstrip("v")
-            if latest and latest != TGCONVERTOR_VERSION:
-                return None
             return self._tgconvertor_python()
         return None
+
+    @staticmethod
+    async def _release_tag(
+        client: httpx.AsyncClient, source: str, url: str
+    ) -> tuple[str, str | None, str | None]:
+        """Возвращает (тег, ссылка на релиз, канонический репозиторий)."""
+        if source == "redirect":
+            response = await client.get(url, follow_redirects=False)
+            if response.status_code not in {301, 302, 303, 307, 308}:
+                raise ValueError(f"GitHub вернул HTTP {response.status_code}; релизов не найдено")
+            location = response.headers.get("location") or ""
+            tag_match = re.search(r"/releases/tag/([^/?#]+)", location)
+            repo_match = re.search(r"https?://[^/]+/([^/]+)/([^/]+)/releases/", location)
+            if not tag_match:
+                raise ValueError("GitHub не вернул тег в редиректе")
+            resolved = (
+                f"https://github.com/{repo_match.group(1)}/{repo_match.group(2)}"
+                if repo_match else None
+            )
+            tag = unquote(tag_match.group(1))
+            release_url = f"{resolved}/releases/tag/{tag}" if resolved else None
+            return tag, release_url, resolved
+        response = await client.get(url)
+        response.raise_for_status()
+        resolved = _repo_from_url(str(response.url))
+        if source == "tags":
+            payload = response.json()
+            if not isinstance(payload, list) or not payload:
+                raise ValueError("GitHub tags API не вернул теги")
+            tag = str(payload[0].get("name") or "").strip()
+            if not tag or len(tag) > 64:
+                raise ValueError("GitHub tags API не содержит корректный тег")
+            release_url = f"{resolved}/releases/tag/{tag}" if resolved else None
+            return tag, release_url, resolved
+        payload = response.json()
+        tag = str(payload.get("tag_name") or "").strip()
+        if not tag or len(tag) > 64:
+            raise ValueError("GitHub release не содержит корректный tag_name")
+        return tag, payload.get("html_url"), resolved
+
+    @staticmethod
+    async def _pypi_version(client: httpx.AsyncClient) -> str:
+        response = await client.get(
+            PYPI_PROJECT_JSON, headers={"Accept": "application/json"}, follow_redirects=True
+        )
+        response.raise_for_status()
+        version = str(response.json().get("info", {}).get("version") or "").strip()
+        if not version:
+            raise ValueError("PyPI не вернул версию tgconvertor")
+        return version
 
     def catalog(self) -> dict[str, Any]:
         now = time.time()
@@ -90,19 +157,22 @@ class ConverterManager:
             elif spec.id == "tgconvertor" and not installed:
                 installed_version = None
             latest_mismatch = bool(latest and spec.pinned_version and str(latest).lstrip("v") != spec.pinned_version)
-            can_select = (spec.integration == "ready" or (spec.id == "tgconvertor" and installed)) and not latest_mismatch
             rows.append({
                 **spec.public(),
+                "repository": state.get("resolved_repository") or spec.repository,
                 "status": self._status(spec.id),
                 "reference_version": spec.pinned_version,
                 "installed_version": installed_version,
                 "selected": self._selected == spec.id,
                 "latest_version": latest,
                 "update_available": latest_mismatch,
+                "release_url": state.get("release_url"),
+                "release_source": state.get("release_source"),
+                "pypi_version": state.get("pypi_version"),
                 "last_error": state.get("error") or state.get("release_error"),
                 "last_checked": state.get("checked_at"),
-                "can_select": can_select,
-                "install_supported": spec.id == "tgconvertor",
+                "can_select": spec.integration == "ready" or (spec.id == "tgconvertor" and installed),
+                "install_supported": spec.id == "tgconvertor" and install_capable(),
                 "update_action": spec.id != "holder-native",
                 "installing": bool(self._install.get("active") and self._install.get("converter_id") == spec.id),
             })
@@ -112,6 +182,7 @@ class ConverterManager:
             "cooldown_seconds": elapsed,
             "platform": {"system": platform.system(), "machine": platform.machine(),
                          "python": platform.python_version(), "implementation": platform.python_implementation()},
+            "install_supported": install_capable(),
             "selected_converter": self._selected,
             "update_mode": "verified_wheel_install",
             "install_progress": dict(self._install),
@@ -123,9 +194,6 @@ class ConverterManager:
             return "installing"
         if state.get("error"):
             return "error"
-        spec = BY_ID.get(converter_id)
-        if state.get("latest_version") and spec and spec.pinned_version and str(state.get("latest_version")).lstrip("v") != spec.pinned_version:
-            return "update_available"
         if converter_id == "holder-native":
             return "built_in"
         if converter_id == "tgconvertor":
@@ -163,6 +231,11 @@ class ConverterManager:
     async def install(self, converter_id: str) -> dict[str, Any]:
         if converter_id != "tgconvertor":
             raise ValueError("Для этого движка установка пока не поддерживается")
+        if not install_capable():
+            raise ValueError(
+                "В этом окружении нельзя создать отдельный venv. "
+                "Установка TGConvertor доступна в Termux или Linux-сборке панели."
+            )
         async with self._lock:
             spec = BY_ID[converter_id]
             active_python = self._tgconvertor_python()
@@ -283,54 +356,86 @@ class ConverterManager:
                 wheel_download_path.unlink(missing_ok=True)
                 wheel_path.unlink(missing_ok=True)
 
-    async def check_updates(self, *, force: bool = False) -> dict[str, Any]:
+    async def check_updates(
+        self, *, force: bool = False, client: httpx.AsyncClient | None = None
+    ) -> dict[str, Any]:
         async with self._lock:
             now = time.time()
             if not force and self._last_check and now - self._last_check < COOLDOWN_SECONDS:
                 return {"checked": False, "cooldown": int(COOLDOWN_SECONDS - (now - self._last_check)),
-                        **self.catalog()}
+                        "results": [], "succeeded": 0, **self.catalog()}
             checked: list[dict[str, Any]] = []
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(12.0),
-                headers={"Accept": "application/vnd.github+json", "User-Agent": "Holder-Sfera-ConverterManager"},
-                follow_redirects=False,
-            ) as client:
+            succeeded = 0
+            own_client = client is None
+            if own_client:
+                client = httpx.AsyncClient(
+                    timeout=httpx.Timeout(12.0),
+                    headers={"Accept": "application/vnd.github+json",
+                             "User-Agent": "Holder-Sfera-ConverterManager"},
+                    follow_redirects=True,
+                )
+            try:
                 for spec in CONVERTERS:
-                    if not spec.release_api:
+                    candidates = release_candidates(spec.release_api)
+                    if not candidates:
                         continue
                     entry: dict[str, Any] = {"id": spec.id, "checked_at": int(now)}
-                    try:
-                        response = await client.get(spec.release_api)
-                        response.raise_for_status()
-                        release = response.json()
-                        tag = str(release.get("tag_name") or "").strip()
-                        if not tag or len(tag) > 64:
-                            raise ValueError("GitHub release не содержит корректный tag_name")
-                        entry.update({"latest_version": tag.lstrip("v"), "release_url": release.get("html_url"), "release_error": None})
-                    except Exception as exc:  # noqa: BLE001
-                        entry["release_error"] = f"{type(exc).__name__}: {exc}"[:1200]
-                        log.warning("converter release check failed for %s: %s", spec.id, type(exc).__name__)
+                    errors: list[str] = []
+                    for source, url in candidates:
+                        try:
+                            tag, release_url, resolved = await self._release_tag(client, source, url)
+                            entry.update({
+                                "latest_version": tag.lstrip("v"),
+                                "release_url": release_url,
+                                "release_source": source,
+                                "resolved_repository": resolved,
+                                "release_error": None,
+                            })
+                            succeeded += 1
+                            break
+                        except Exception as exc:  # noqa: BLE001
+                            errors.append(f"{source}: {type(exc).__name__}: {exc}")
+                    if errors and "release_error" not in entry:
+                        entry["release_error"] = " | ".join(errors)[:1200]
+                        log.warning("converter release check failed for %s after %d sources",
+                                    spec.id, len(errors))
+                    if spec.id == "tgconvertor":
+                        try:
+                            entry["pypi_version"] = await self._pypi_version(client)
+                            entry["pypi_error"] = None
+                        except Exception as exc:  # noqa: BLE001
+                            entry["pypi_error"] = f"{type(exc).__name__}: {exc}"[:400]
                     previous = self._states.get(spec.id, {})
                     if "latest_version" not in entry and previous.get("latest_version"):
                         entry["latest_version"] = previous["latest_version"]
                     self._states[spec.id] = {**previous, **entry}
-                    checked.append({"id": spec.id, "ok": "release_error" not in entry,
-                                    "latest_version": entry.get("latest_version"),
-                                    "error": entry.get("release_error")})
-            if checked:
+                    release_error = entry.get("release_error")
+                    checked.append({
+                        "id": spec.id,
+                        "ok": release_error is None,
+                        "source": entry.get("release_source"),
+                        "repository": entry.get("resolved_repository") or spec.repository,
+                        "latest_version": entry.get("latest_version"),
+                        "error": release_error or entry.get("pypi_error"),
+                    })
+            finally:
+                if own_client and client is not None:
+                    await client.aclose()
+            # Не запускаем часовой cooldown, если все источники промолчали:
+            # иначе одна сетевая ошибка скрывает обновления на час.
+            if succeeded or not checked:
                 self._last_check = time.time()
             self._save()
-            return {"checked": True, "results": checked, **self.catalog()}
+            return {"checked": bool(checked), "succeeded": succeeded,
+                    "results": checked, **self.catalog()}
 
     def select(self, converter_id: str) -> dict[str, Any]:
         spec = BY_ID.get(converter_id)
         if spec is None:
             raise ValueError("Неизвестный конвертор")
-        latest = str(self._states.get(converter_id, {}).get("latest_version") or "").lstrip("v")
-        update_blocked = bool(latest and spec.pinned_version and latest != spec.pinned_version)
-        available = not update_blocked and (spec.integration == "ready" or (
+        available = spec.integration == "ready" or (
             converter_id == "tgconvertor" and self._tgconvertor_python() is not None
-        ))
+        )
         if not available:
             raise RuntimeError("Адаптер ещё не установлен или не подключён")
         self._selected = converter_id
