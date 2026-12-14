@@ -1,15 +1,23 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Журнал</h1>
-<p class="muted small">Коды, пароли, сессии и секреты прокси сюда не попадают.</p>
+<div class="logs-head">
+  <div>
+    <h1>Журнал</h1>
+    <p class="muted small">Коды, пароли, сессии и секреты прокси сюда не попадают.</p>
+  </div>
+  <div class="logs-export">
+    <a class="button secondary mini" href="/logs/export?format=csv{% if filter_qs %}&{{ filter_qs }}{% endif %}" download>CSV</a>
+    <a class="button secondary mini" href="/logs/export?format=json{% if filter_qs %}&{{ filter_qs }}{% endif %}" download>JSON</a>
+  </div>
+</div>
 
-<form method="get" action="/logs" class="stack log-filter">
-  <div class="log-filter-row">
+<form method="get" action="/logs" class="panel log-toolbar">
+  <div class="log-grid">
     <label>Уровень
       <select name="level">
         <option value="">все</option>
-        {% for value in ('debug', 'info', 'warn', 'error') %}
-        <option value="{{ value }}" {{ 'selected' if filters.level == value }}>{{ value }}</option>
+        {% for value, label in (('debug', 'отладка'), ('info', 'инфо'), ('warn', 'предупреждение'), ('error', 'ошибка')) %}
+        <option value="{{ value }}" {{ 'selected' if filters.level == value }}>{{ label }}</option>
         {% endfor %}
       </select>
     </label>
@@ -22,7 +30,7 @@
       </select>
     </label>
     <label>Аккаунт
-      <input name="account" value="{{ filters.account_id or '' }}" inputmode="numeric" placeholder="id">
+      <input name="account" value="{{ filters.account_id or '' }}" inputmode="numeric" placeholder="id" autocomplete="off">
     </label>
     <label>Период
       <select name="days">
@@ -31,37 +39,44 @@
         {% endfor %}
       </select>
     </label>
+    <label class="log-search">Поиск по событию или meta
+      <input name="q" value="{{ filters.query }}" placeholder="например, PEER_FLOOD" autocomplete="off">
+    </label>
   </div>
-  <label>Поиск по событию или meta
-    <input name="q" value="{{ filters.query }}" placeholder="например, PEER_FLOOD">
-  </label>
-  <div class="actions">
+  <div class="log-toolbar-actions">
     <button type="submit">Показать</button>
     <a class="button secondary" href="/logs">Сбросить</a>
-    <a class="button secondary" href="/logs/export?format=csv{% if filter_qs %}&{{ filter_qs }}{% endif %}" download>CSV</a>
-    <a class="button secondary" href="/logs/export?format=json{% if filter_qs %}&{{ filter_qs }}{% endif %}" download>JSON</a>
+    <span class="log-found muted small">Найдено: <b>{{ total }}</b> · показаны последние {{ rows|length }}</span>
   </div>
 </form>
 
-<p class="muted small">Найдено: {{ total }}. Показаны последние {{ rows|length }}.</p>
-
-<div class="table-box">
-<table class="log">
-  <tr><th>время</th><th>уровень</th><th>событие</th></tr>
-  {% for row in rows %}
-  <tr>
-    <td class="muted">{{ t(row.ts, 'abs') }}</td>
-    <td><span class="lvl {{ row.level }}">{{ row.level }}</span></td>
-    <td>
-      <span>{{ row.label }}</span>
-      {% if row.account_id %}<a class="muted small" href="/accounts/{{ row.account_id }}">#{{ row.account_id }}</a>{% endif %}
-      {% if row.label != row.event %}<span class="muted small">{{ row.event }}</span>{% endif %}
-      {% if row.meta %}<div class="muted small">{{ row.meta }}</div>{% endif %}
-    </td>
-  </tr>
-  {% else %}
-  <tr><td class="muted">пусто</td></tr>
-  {% endfor %}
-</table>
+<div class="table-box log-table-wrap">
+  <table class="log logs-table">
+    <thead>
+      <tr><th>Время</th><th>Уровень</th><th>Событие</th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr class="lvl-row-{{ row.level }}">
+        <td class="log-time muted">{{ t(row.ts, 'abs') }}</td>
+        <td class="log-level">{% if row.level in ('warn', 'error') %}<span class="lvl {{ row.level }}">{{ row.level }}</span>{% else %}<span class="lvl-dot {{ row.level }}" title="информация" aria-label="информация"></span>{% endif %}</td>
+        <td class="log-event">
+          <div class="log-title">
+            <span class="log-label">{{ row.label }}</span>
+            {% if row.account_id %}<a class="badge log-acc" href="/accounts/{{ row.account_id }}">#{{ row.account_id }}</a>{% endif %}
+            {% if row.label != row.event %}<code class="log-code" title="Код события">{{ row.event }}</code>{% endif %}
+          </div>
+          {% if row.meta %}<div class="log-meta">{{ row.meta }}</div>{% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="3">
+          <div class="log-empty muted">За выбранный период событий нет. <a href="/logs">Сбросить фильтры</a></div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </div>
 {% endblock %}

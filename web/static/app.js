@@ -327,17 +327,26 @@
       return;
     }
     if (!animate) { ink.style.transition = 'none'; }
+    // offsetLeft у пункта внутри .nav-more считается от другого родителя,
+    // поэтому координаты инка берём из прямоугольников относительно nav.
+    var navRect = nav.getBoundingClientRect();
+    var rect = active.getBoundingClientRect();
+    if (!rect.width || !navRect.width) {
+      ink.style.opacity = '0';
+      return;
+    }
+    var itemLeft = rect.left - navRect.left + nav.scrollLeft;
+    var itemTop = rect.top - navRect.top + nav.scrollTop;
     ink.style.opacity = '1';
-    ink.style.width = active.offsetWidth + 'px';
-    ink.style.height = active.offsetHeight + 'px';
-    ink.style.transform = 'translate(' + active.offsetLeft + 'px,' + active.offsetTop + 'px)';
+    ink.style.width = rect.width + 'px';
+    ink.style.height = rect.height + 'px';
+    ink.style.transform = 'translate(' + itemLeft + 'px,' + itemTop + 'px)';
     if (!animate) {
       void ink.offsetWidth;
       ink.style.transition = '';
     }
     if (nav.scrollWidth > nav.clientWidth + 4) {
-      var itemLeft = active.offsetLeft;
-      var itemRight = itemLeft + active.offsetWidth;
+      var itemRight = itemLeft + rect.width;
       var viewLeft = nav.scrollLeft;
       var viewRight = viewLeft + nav.clientWidth;
       if (itemLeft < viewLeft) {
@@ -1472,8 +1481,10 @@
   var SEED_KEY = 'holder.seed';
   var MODE_KEY = 'holder.seedmode';
   var PAL_KEY = 'holder.palette';
-  var PALETTE_VARS = ['--bg', '--panel', '--raise', '--line', '--text', '--muted', '--accent', '--on',
-    '--hover', '--glass', '--tag', '--ok', '--warn', '--err', '--primary', '--surface', '--background'];
+  var PALETTE_VARS = ['--bg', '--bg-2', '--panel', '--raise', '--line', '--text', '--muted', '--accent', '--on',
+    '--hover', '--glass', '--tag', '--ok', '--warn', '--err', '--orange', '--scrim', '--sheen',
+    '--glow-1', '--glow-2', '--glow-3', '--grad', '--shadow-sm', '--shadow-md', '--shadow-lg',
+    '--primary', '--surface', '--background'];
   var mcuLoading = null;
 
   function store(key, value) {
@@ -1608,7 +1619,18 @@
       '--err': dark ? '#fb7185' : '#dc2626',
       '--primary': c.accent,
       '--surface': c.panel,
-      '--background': c.bg
+      '--background': c.bg,
+      '--bg-2': dark ? pick(N, 8) : pick(N, 96),
+      '--orange': dark ? '#ffa063' : '#b04a0e',
+      '--scrim': dark ? 'rgba(0,0,0,.64)' : 'rgba(15,23,42,.42)',
+      '--sheen': dark ? 'rgba(255,255,255,.06)' : 'rgba(255,255,255,.55)',
+      '--glow-1': dark ? '12%' : '14%',
+      '--glow-2': '6%',
+      '--glow-3': '8%',
+      '--grad': 'linear-gradient(180deg,rgba(255,255,255,' + (dark ? '.12' : '.20') + '),rgba(255,255,255,0) 60%)',
+      '--shadow-sm': dark ? '0 1px 2px rgba(0,0,0,.3)' : '0 1px 2px rgba(31,45,74,.10)',
+      '--shadow-md': dark ? '0 14px 34px -16px rgba(0,0,0,.75)' : '0 14px 34px -16px rgba(31,45,74,.20)',
+      '--shadow-lg': dark ? '0 28px 70px -24px rgba(0,0,0,.88)' : '0 28px 70px -24px rgba(31,45,74,.30)'
     };
   }
 
@@ -2767,6 +2789,10 @@
 
   function boot() {
     initPage();
+    if ((load_(THEME_KEY) || '') === 'seed' && load_(SEED_KEY)) {
+      // Пересобираем seed-палитру, чтобы подтянуть новые токены (свечение, тени, scrim).
+      applySeed(load_(SEED_KEY), load_(MODE_KEY) || 'dark');
+    }
     syncNav(currentPage());
     moveInk(false);
     window.setInterval(tick, 1000);

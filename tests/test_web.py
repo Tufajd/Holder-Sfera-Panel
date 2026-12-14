@@ -1705,6 +1705,8 @@ def test_logs_page_marks_time_and_localizes_events(client, db):
 
     assert 'data-t="abs"' in page
     assert "Вход в панель" in page
+    assert "log-toolbar" in page and "logs-table" in page
+    assert 'href="/logs/export?format=csv' in page and 'href="/logs/export?format=json' in page
 
 
 def test_mark_ready_duplicate_tg_id_is_conflict(db, vault):
