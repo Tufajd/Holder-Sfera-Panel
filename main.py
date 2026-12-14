@@ -101,7 +101,7 @@ REQUIRED_MODULES = (
     ("multipart", "python-multipart"),
     ("structlog", "structlog"),
     ("httpx", "httpx"),
-    ("socks", "python-socks"),
+    ("python_socks", "python-socks"),
 )
 
 
