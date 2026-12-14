@@ -354,13 +354,46 @@
     });
   }
 
+  /* ---------- время: локально и по-человечески ---------- */
+  var absFmt = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  var relFmt = new Intl.RelativeTimeFormat('ru', { numeric: 'auto' });
+  var lastFmt = 0;
+
+  function relTime(date) {
+    var seconds = Math.round((date.getTime() - Date.now()) / 1000);
+    var abs = Math.abs(seconds);
+    if (abs < 60) { return 'только что'; }
+    if (abs < 3600) { return relFmt.format(Math.round(seconds / 60), 'minute'); }
+    if (abs < 86400) { return relFmt.format(Math.round(seconds / 3600), 'hour'); }
+    if (abs < 7 * 86400) { return relFmt.format(Math.round(seconds / 86400), 'day'); }
+    return absFmt.format(date);
+  }
+
+  function fmtTimes(root) {
+    (root || document).querySelectorAll('time[data-t]').forEach(function (node) {
+      var raw = node.getAttribute('datetime');
+      var date = new Date(raw);
+      if (Number.isNaN(date.getTime())) { return; }
+      var mode = node.getAttribute('data-t') || 'rel';
+      var abs = absFmt.format(date);
+      node.title = abs + ' · ' + raw;
+      node.textContent = mode === 'abs' ? abs : (mode === 'both' ? abs + ' · ' + relTime(date) : relTime(date));
+    });
+  }
+
   /* ---------- обратный отсчёт ---------- */
   var overdue = false;
   function human(seconds) {
     if (seconds <= 0) { return 'обновляю…'; }
     var minutes = Math.floor(seconds / 60);
     var rest = seconds % 60;
-    return minutes <= 0 ? 'через ' + rest + ' с' : 'через ' + minutes + ' мин ' + rest + ' с';
+    if (minutes <= 0) { return 'через ' + rest + ' с'; }
+    if (minutes >= 60) {
+      var hours = Math.floor(minutes / 60);
+      var mins = minutes % 60;
+      return 'через ' + hours + ' ч' + (mins ? ' ' + mins + ' мин' : '');
+    }
+    return 'через ' + minutes + ' мин ' + rest + ' с';
   }
 
   function tick() {
@@ -374,6 +407,7 @@
     });
     if (late && !overdue) { schedulePoll(1500); }
     overdue = late;
+    if (Date.now() - lastFmt > 30000) { lastFmt = Date.now(); fmtTimes(); }
   }
 
   /* ---------- живой статус ---------- */
@@ -418,10 +452,13 @@
 
   function patchBadges(badges) {
     $$('[data-acc-badge]').forEach(function (badge) {
-      var item = badges[badge.getAttribute('data-acc-badge')];
+      var id = badge.getAttribute('data-acc-badge');
+      var item = badges[id];
       if (!item) { return; }
       if (badge.textContent !== item.label) { badge.textContent = item.label; }
-      badge.className = 'badge ' + item.status + (item.quarantine ? ' quarantine' : '');
+      badge.className = 'badge ' + item.status;
+      var q = badge.parentNode && badge.parentNode.querySelector('[data-acc-q="' + id + '"]');
+      if (q) { q.hidden = !item.quarantine; }
     });
   }
 
@@ -439,6 +476,7 @@
           if (fresh && fresh.innerHTML !== region.innerHTML) { region.innerHTML = fresh.innerHTML; }
         });
         tick();
+        fmtTimes();
       })
       .catch(function () { /* следующий опрос повторит */ });
   }
@@ -2098,7 +2136,7 @@
           var value = $('.v', tile);
           var small = $('.small', tile);
           if (value) { value.textContent = data.problems.label; }
-          if (small) { small.textContent = 'всего ' + data.problems.total + ' · critical ' + data.problems.critical; }
+          if (small) { small.textContent = problemsLine(data.problems); }
           tile.classList.remove('ok', 'warning', 'critical');
           tile.classList.add(data.problems.severity === 'ok' ? 'ok' : data.problems.severity);
         }
@@ -2106,12 +2144,18 @@
       .catch(function () {});
   }
 
+  function problemsLine(data) {
+    if (!data || !(data.total || data.critical || data.warning)) { return 'нажмите, чтобы открыть диагностику'; }
+    var head = data.critical ? ('критических: ' + data.critical) : ('предупреждений: ' + (data.warning || 0));
+    return head + ' · разобрать →';
+  }
+
   function updateProblemTiles(data) {
     $$('[data-live="problems"]').forEach(function (tile) {
       var value = $('.v', tile);
       var small = $('.small', tile);
       if (value) { value.textContent = data.label || ''; }
-      if (small) { small.textContent = 'всего ' + (data.total || 0) + ' · critical ' + (data.critical || 0); }
+      if (small) { small.textContent = problemsLine(data); }
       tile.classList.remove('ok', 'warning', 'critical');
       tile.classList.add(data.severity === 'ok' ? 'ok' : (data.severity || ''));
     });
@@ -2532,6 +2576,7 @@
     portalSheet();
     refreshAccess();
     tick();
+    fmtTimes();
     document.dispatchEvent(new Event('holder:page-init'));
   }
 

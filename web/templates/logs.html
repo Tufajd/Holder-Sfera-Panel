@@ -50,7 +50,7 @@
   <tr><th>время</th><th>уровень</th><th>событие</th></tr>
   {% for row in rows %}
   <tr>
-    <td class="muted">{{ row.ts }}</td>
+    <td class="muted">{{ t(row.ts, 'abs') }}</td>
     <td><span class="lvl {{ row.level }}">{{ row.level }}</span></td>
     <td>
       <span>{{ row.label }}</span>

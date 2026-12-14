@@ -2,6 +2,7 @@
 {% block content %}
 {% set real_name = ((acc.first_name or "") ~ " " ~ (acc.last_name or ""))|trim %}
 {% set shown_name = acc.custom_name or real_name or acc.phone %}
+{% set auth_ru = {'READY': 'авторизован', 'AWAIT_CODE': 'ждём код', 'AWAIT_PASSWORD': 'ждём пароль', 'ERROR': 'ошибка', 'CANCELLED': 'отменён', 'NEW': 'новый'} %}
 <h1>{% if acc.custom_emoji %}{{ acc.custom_emoji }} {% endif %}{{ shown_name }}</h1>
 {% if acc.custom_tag %}<p><span class="badge">{{ acc.custom_tag }}</span></p>{% endif %}
 {% set src_label = {'phone': 'номер', 'string': 'строка', 'session_file': 'файл', 'tdata': 'TData'}.get(acc.source_type, acc.source_type) %}
@@ -20,13 +21,13 @@
   <span class="avatar placeholder" aria-label="Нет фото">?</span>
   {% endif %}
   <table class="kv">
-    <tr><th>Состояние</th><td><span class="badge {{ acc.auth_state|lower }}">{{ acc.auth_state }}</span></td></tr>
+    <tr><th>Состояние</th><td><span class="badge {{ acc.auth_state|lower }}">{{ auth_ru.get(acc.auth_state, acc.auth_state) }}</span></td></tr>
     <tr><th>Телефон</th><td>{{ acc.phone }}</td></tr>
     <tr><th>ID</th><td>{{ acc.tg_user_id or "—" }}</td></tr>
     <tr><th>Username</th><td>{% if acc.username %}@{{ acc.username }}{% else %}—{% endif %}</td></tr>
     <tr><th>Имя в Telegram</th><td>{{ real_name or "—" }}</td></tr>
     <tr><th>Соединение</th><td>{% if proxy_mode == 'account' %}прокси аккаунта ({{ proxies|length }}){% else %}сеть панели{% endif %}</td></tr>
-    <tr><th>Синхронизация</th><td>{{ acc.synced_at or "никогда" }}</td></tr>
+    <tr><th>Синхронизация</th><td>{% if acc.synced_at %}{{ t(acc.synced_at, 'both') }}{% else %}никогда{% endif %}</td></tr>
     <tr>
       <th>Ограничения</th>
       <td>
@@ -34,12 +35,18 @@
         {% elif acc.spam_state == 'limited' %}<span class="badge error">ограничен</span>
         {% elif acc.spam_state %}<span class="badge">{{ acc.spam_state }}</span>
         {% else %}<span class="muted">не проверялись</span>{% endif %}
-        {% if acc.spam_checked_at %}<span class="muted small"> · {{ acc.spam_checked_at }}</span>{% endif %}
+        {% if acc.spam_checked_at %}<span class="muted small"> · проверено {{ t(acc.spam_checked_at) }}</span>{% endif %}
+        {% if acc.auth_state == 'READY' and sync_available %}
+        <form method="post" action="/accounts/{{ acc.id }}/spam" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="mini secondary" type="submit">Проверить</button>
+        </form>
+        {% endif %}
+        {% if acc.spam_details %}
+        <details class="small spam-raw"><summary>Ответ @SpamBot</summary><p class="muted small">{{ acc.spam_details }}</p></details>
+        {% endif %}
       </td>
     </tr>
-    {% if acc.spam_details %}
-    <tr><th>@SpamBot</th><td class="small muted">{{ acc.spam_details }}</td></tr>
-    {% endif %}
     {% if acc.custom_note %}
     <tr><th>Заметка</th><td class="small">{{ acc.custom_note }}</td></tr>
     {% endif %}
@@ -48,6 +55,7 @@
       <td>
         {% if reg.text %}
         <span title="Приблизительно: по первому доступному сообщению чата Telegram{% if reg.manual %}, введено вручную{% endif %}">{{ reg.text }}</span>
+        {% if reg.days_text %}<span class="muted small"{% if reg.days is not none %} title="{{ reg.days }} дн."{% endif %}> · {{ reg.days_text }} назад</span>{% endif %}
         {% if reg.manual %}<span class="muted small"> · вручную</span>{% endif %}
         {% elif reg.error %}
         <span class="error reg-err">{{ reg.error }}</span>
@@ -58,10 +66,7 @@
         {% endif %}
       </td>
     </tr>
-    {% if reg.days is not none %}
-    <tr><th>Прошло</th><td>{{ reg.days_text }} <span class="muted small">с даты регистрации</span></td></tr>
-    {% endif %}
-    <tr><th>Добавлен</th><td>{{ acc.created_at }}</td></tr>
+    <tr><th>Добавлен</th><td>{{ t(acc.created_at, 'both') }}</td></tr>
     {% if acc.retry_after %}<tr><th>Пауза</th><td class="warn">{{ acc.retry_after }} с (FLOOD_WAIT)</td></tr>{% endif %}
     {% if acc.last_error %}<tr><th>Ошибка</th><td class="error">{{ acc.last_error }}</td></tr>{% endif %}
   </table>
@@ -133,7 +138,7 @@
       {% if p.username %}<span class="muted small">логин {{ p.username }}</span>{% endif %}
       {% if p.has_secret %}<span class="muted small">секрет сохранён</span>{% endif %}
       {% if p.last_error %}<span class="error small">{{ p.last_error }}</span>{% endif %}
-      <span class="muted small">проверен: {{ p.last_checked_at or 'ещё нет' }}</span>
+      <span class="muted small">проверен: {% if p.last_checked_at %}{{ t(p.last_checked_at) }}{% else %}ещё нет{% endif %}</span>
       <div class="actions">
         {% if not p.primary %}
         <form method="post" action="/accounts/{{ acc.id }}/proxy/{{ p.id }}/primary" class="inline">

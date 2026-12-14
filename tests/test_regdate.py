@@ -343,13 +343,13 @@ def test_heat_cell_orange_only_for_healthy_account(db, vault, ready_account):
     rows = repo.list_accounts(db.conn)
     states = st.states_for(db.conn, rows)
     cell = _heat(rows, states)[0]
-    assert cell["level"] == "orange" and "дата регистрации" in cell["tip"]
+    assert cell["level"] == "unknown" and "дата регистрации" in cell["tip"]
     assert states[ready_account].status == st.OK  # статус не меняется
 
     db.conn.execute("UPDATE accounts SET spam_state = 'limited' WHERE id = ?", (ready_account,))
     rows = repo.list_accounts(db.conn)
     cell = _heat(rows, st.states_for(db.conn, rows))[0]
-    assert cell["level"] == "warn" and cell["quarantine"]  # карантин важнее оранжевого
+    assert cell["level"] == "warn" and cell["quarantine"]  # карантин важнее контура
 
 
 def test_heat_stays_green_when_date_present(db, vault, ready_account):

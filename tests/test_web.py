@@ -1290,8 +1290,9 @@ def test_dashboard_preview_is_exactly_five_with_remainder(client, db):
 
     page = client.get("/").text
 
+    assert "Требуют внимания" in page
     assert page.count("data-acc-badge=") == 5
-    assert "И еще 3 аккаунта" in page
+    assert "Все аккаунты (8)" in page
 
 
 def test_dashboard_has_no_remainder_for_five_or_fewer(client, db):
@@ -1302,7 +1303,7 @@ def test_dashboard_has_no_remainder_for_five_or_fewer(client, db):
     page = client.get("/").text
 
     assert page.count("data-acc-badge=") == 5
-    assert "И еще" not in page
+    assert "Все аккаунты" not in page
 
 
 def test_dashboard_cards_are_glass_and_brand_is_replaced(client):
@@ -1338,7 +1339,7 @@ def test_api_status_reports_sync_and_account_states(client, db):
     data = client.get("/api/status").json()
 
     assert data["account_states"][str(account_id)] == "unauthorized"
-    assert data["account_badges"][str(account_id)] == {"status": "unauthorized", "quarantine": False, "label": "unauthorized"}
+    assert data["account_badges"][str(account_id)] == {"status": "unauthorized", "quarantine": False, "label": "не авторизован"}
     assert {"busy", "next_run_at", "last_ok", "last_failed", "available"} <= set(data["sync"])
 
 
@@ -1615,3 +1616,116 @@ def test_converted_export_reports_missing_engine(client):
 
     assert response.status_code == 409
     assert "TGConvertor" in response.json()["message"]
+
+
+# --- тексты и время на страницах ---------------------------------------
+
+
+def test_html_time_marks_time_and_open_http_warning():
+    from types import SimpleNamespace
+
+    from web.deps import html_time, open_http_warning
+
+    assert str(html_time("2026-12-14T09:08:41.516Z")) == (
+        '<time datetime="2026-12-14T09:08:41.516Z" data-t="rel">2026-12-14 09:08 UTC</time>'
+    )
+    assert str(html_time("2026-12-14T09:08:41.516Z", "abs")).startswith('<time datetime=')
+    assert str(html_time("", "both")) == "—"
+    assert open_http_warning(SimpleNamespace(host="0.0.0.0")) is True
+    assert open_http_warning(SimpleNamespace(host="127.0.0.1")) is False
+    assert open_http_warning(None) is False
+
+
+def test_dashboard_events_are_human_readable(client, db):
+    from core.events import log_event
+
+    login(client)
+    log_event(db.conn, "info", "panel_login", ip="127.0.0.1")
+    log_event(db.conn, "info", "sync_paused", left=11640)
+    log_event(db.conn, "warn", "job_failed", error="Telegram не вернул профиль")
+
+    page = client.get("/").text
+
+    assert "Вход в панель с 127.0.0.1" in page
+    assert "осталось 3 ч 14 мин" in page
+    assert "Задача не выполнена: Telegram не вернул профиль" in page
+    assert ">panel_login<" not in page
+    assert '<time datetime="' in page
+    assert '<span class="lvl-dot info"' in page
+
+
+def test_dashboard_uses_localized_statuses_and_network_card(client, db):
+    repo.create_account(db, "+79990000701")
+    login(client)
+
+    page = client.get("/").text
+
+    assert ">прямой<" in page
+    assert "mtproxy" not in page
+    assert "в порядке" in page and "не авторизован" in page
+    assert "карантин — штриховка поверх статуса" in page
+    assert "lvl-unknown" in page
+
+
+def test_dashboard_problems_tile_keeps_call_to_action(client):
+    from core.problems import ProblemsSummary
+
+    class FakeProblems:
+        def summary(self):
+            return ProblemsSummary(
+                total=3, critical=3, warning=0, severity="critical", label="Есть проблемы",
+            )
+
+    login(client)
+    client.app.state.deps = replace(client.app.state.deps, problems=FakeProblems())
+
+    page = client.get("/").text
+
+    assert "критических: 3 · разобрать →" in page
+
+
+def test_logs_page_marks_time_and_localizes_events(client, db):
+    from core.events import log_event
+
+    login(client)
+    log_event(db.conn, "info", "panel_login", ip="127.0.0.1")
+
+    page = client.get("/logs").text
+
+    assert 'data-t="abs"' in page
+    assert "Вход в панель" in page
+
+
+def test_mark_ready_duplicate_tg_id_is_conflict(db, vault):
+    from core.errors import ConflictError
+
+    first = repo.create_account(db, "+79990000601")
+    repo.mark_ready(db, first, vault, session="s1", dc_id=2, profile={"id": 555, "username": "u"})
+    second = repo.create_account(db, "+79990000602")
+
+    with pytest.raises(ConflictError, match="уже есть"):
+        repo.mark_ready(db, second, vault, session="s2", dc_id=2, profile={"id": 555, "username": "u"})
+    assert repo.get_account(db.conn, second)["auth_state"] == "NEW"
+
+
+def test_account_page_localizes_and_folds_raw_values(client, db, vault):
+    account_id = repo.create_account(db, "+79990000603")
+    repo.mark_ready(
+        db, account_id, vault, session="s", dc_id=2,
+        profile={"id": 778, "username": "someuser", "first_name": "N", "last_name": "M"},
+    )
+    db.conn.execute(
+        "UPDATE accounts SET spam_state = 'free', spam_details = ?, "
+        "spam_checked_at = '2026-10-24T23:53:08.018Z' WHERE id = ?",
+        ("Good news, no limits are currently applied to your account.", account_id),
+    )
+    login(client)
+
+    page = client.get(f"/accounts/{account_id}").text
+
+    assert "авторизован" in page
+    assert ">READY<" not in page
+    assert '<time datetime="' in page and "data-t=\"both\"" in page
+    assert "проверено" in page
+    assert 'class="small spam-raw"' in page and "Good news" in page
+    assert "<th>Прошло</th>" not in page

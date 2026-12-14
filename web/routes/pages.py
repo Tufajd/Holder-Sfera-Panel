@@ -36,29 +36,101 @@ EVENT_LABELS = {
     "account_added": "Аккаунт добавлен",
     "account_ready": "Аккаунт авторизован",
     "account_deleted": "Аккаунт удалён",
+    "account_import": "Аккаунт импортирован",
     "code_requested": "Запрошен код",
     "code_checked": "Проверены сообщения с кодом",
     "avatar_updated": "Фото профиля обновлено",
     "avatar_failed": "Фото профиля не обновилось",
+    "avatar_fallback": "Фото профиля заменено заглушкой",
+    "avatars_repaired": "Фото профилей восстановлены",
     "reg_date_detected": "Дата регистрации определена",
     "reg_date_failed": "Дату регистрации определить не удалось",
     "reg_date_manual": "Дата регистрации изменена вручную",
     "send_enqueued": "Отправка поставлена в очередь",
     "message_sent": "Сообщение отправлено",
     "sync_loop_started": "Цикл синхронизации запущен",
+    "sync_loop_stopped": "Цикл синхронизации остановлен",
     "sync_finished": "Синхронизация завершена",
+    "sync_paused": "Синхронизация приостановлена",
+    "sync_resumed": "Синхронизация возобновлена",
+    "sync_quiet_wait": "Синхронизация ждёт тишины",
+    "sync_skipped": "Синхронизация пропущена",
+    "sync_failed": "Синхронизация не удалась",
+    "sync_crashed": "Синхронизация упала",
+    "sync_schedule_saved": "Расписание синхронизации сохранено",
     "job_failed": "Задача завершилась ошибкой",
     "network_checked": "Проверка сети",
     "integrity_mismatch": "Файл базы изменён вне панели",
+    "integrity_unclean_shutdown": "Панель завершилась некорректно",
     "panel_exported": "Панель экспортирована",
     "panel_export_failed": "Экспорт панели не удался",
     "panel_imported": "Архив влит в панель",
     "panel_import_failed": "Импорт архива не удался",
     "account_quarantined": "Аккаунт отправлен в карантин",
     "session_revoked": "Сессия аккаунта завершена",
+    "session_exported": "Сессия экспортирована",
     "guest_policy_changed": "Изменены права гостей",
     "panel_token_changed": "Изменён токен входа",
     "access_expiry_set": "Настроено автозакрытие доступа",
+    "panel_login": "Вход в панель",
+    "panel_login_failed": "Неудачная попытка входа",
+    "auth_code_sent": "Запрошен код подтверждения",
+    "auth_bad_code": "Неверный код",
+    "auth_cancelled": "Авторизация отменена",
+    "auth_failed": "Авторизация не удалась",
+    "auth_flood_wait": "Telegram просит подождать",
+    "auth_ready": "Аккаунт авторизован",
+    "auth_start_failed": "Не удалось начать вход",
+    "spambot_checked": "Проверка @SpamBot",
+    "export_finished": "Экспорт завершён",
+    "export_failed": "Экспорт не удался",
+    "tdata_import": "Импорт из TData",
+    "tdata_preview_created": "Архив TData разобран",
+    "tdata_preview_committed": "Импорт TData подтверждён",
+    "tdata_preview_expired": "Разбор TData устарел",
+    "account_proxy_added": "Прокси добавлен",
+    "account_proxy_deleted": "Прокси удалён",
+    "account_proxy_checked": "Прокси проверен",
+    "account_proxies_checked": "Проверены прокси аккаунта",
+    "account_proxy_mode": "Режим сети аккаунта изменён",
+    "proxy_health_checked": "Проверка прокси",
+    "alerts_saved": "Настройки уведомлений сохранены",
+    "alerts_channels_saved": "Каналы уведомлений сохранены",
+    "alerts_test_sent": "Тестовое уведомление отправлено",
+    "alerts_channel_failed": "Уведомление не отправлено",
+    "alerts_unbound": "Привязка чата уведомлений снята",
+    "alerts_error": "Ошибка уведомлений",
+    "notification_settings_saved": "Настройки уведомлений сохранены",
+    "limits_saved": "Лимиты сохранены",
+    "limits_reset": "Лимиты сброшены",
+    "storage_settings_saved": "Настройки хранения сохранены",
+    "maintenance_settings_saved": "Расписание обслуживания сохранено",
+    "maintenance_finished": "Обслуживание базы завершено",
+    "maintenance_failed": "Обслуживание базы не удалось",
+    "package_imported": "Архив влит в панель",
+    "package_import_failed": "Импорт архива не удался",
+    "device_profile_applied": "Профиль устройства применён",
+    "device_profile_conflict": "Конфликт профиля устройства",
+    "panel_device_role": "Роль устройства изменена",
+    "panel_device_owner": "Главное устройство изменено",
+    "panel_device_notice": "Настройки устройства изменены",
+    "panel_device_blocked": "Устройство заблокировано",
+    "panel_device_removed": "Устройство удалено",
+}
+
+SYNC_STATUS_RU = {
+    "succeeded": "успешно",
+    "partial": "частично",
+    "failed": "ошибка",
+    "running": "идёт",
+    "cancelled": "отменена",
+}
+
+NET_TITLES = {
+    "direct": "прямой",
+    "tun0": "VPN tun0",
+    "socks5": "SOCKS5",
+    "mtproxy": "MTProxy",
 }
 
 
@@ -72,22 +144,27 @@ async def dashboard(request: Request, deps: AppDeps = Depends(get_deps)) -> HTML
     everyone = account_repo.list_accounts(deps.db.conn)
     states = status_repo.states_for(deps.db.conn, everyone, stale_minutes=stale_minutes(deps))
     everyone = status_repo.sort_accounts(everyone, states)
+    attention = _attention(everyone, states)
     return deps.renderer.render(
         request, "dashboard.html",
         page="board",
-        accounts=everyone[:PREVIEW_LIMIT],
+        attention=attention[:PREVIEW_LIMIT],
+        attention_total=len(attention),
         accounts_total=len(everyone),
         heat=_heat(everyone, states),
         states=states,
         preview_limit=PREVIEW_LIMIT,
         stats=account_repo.stats(deps.db.conn),
-        events=tail(deps.db.conn, 8),
+        events=_preview_events(tail(deps.db.conn, 8)),
         net_mode=net.mode,
-        net_label=net.label(),
+        net_title=NET_TITLES.get(net.mode, net.mode),
+        net_detail=f"{net.host}:{net.port}" if net.mode in {"mtproxy", "socks5"} and net.host else "",
         net_check=net_check,
         api_configured=settings.api_configured,
         pid=os.getpid(),
         problems=_problems(deps),
+        duration_text=_duration_text,
+        sync_status_ru=SYNC_STATUS_RU,
         app_version=APP_VERSION,
         parser_version=TDATA_PARSER_VERSION,
         **sync_context(deps),
@@ -156,7 +233,7 @@ async def integrity_ack(request: Request, deps: AppDeps = Depends(get_deps)) -> 
     return RedirectResponse(request.headers.get("referer") or "/", status_code=303)
 
 
-HEAT_SLOTS = 20
+HEAT_SLOTS = 120
 LEVEL = {"ok": "ok", "risk": "warn", "banned": "err", "unauthorized": "idle"}
 
 
@@ -175,31 +252,109 @@ def stale_minutes(deps: AppDeps) -> int:
 
 
 def _heat(accounts: list, states: dict) -> list[dict]:
-    """Тепловая карта на 20 клеток.
+    """Тепловая карта на HEAT_SLOTS клеток.
 
-    Аккаунтов не больше 20: по клетке на каждый. Больше 20: 19 клеток аккаунтов
-    и последняя «+N» (N = всего − 19) со ссылкой на полный список.
+    Аккаунтов не больше лимита: по клетке на каждый. Больше лимита: HEAT_SLOTS − 1
+    клеток аккаунтов и последняя «+N» (N = всего − (HEAT_SLOTS − 1)) со ссылкой
+    на полный список. Неизвестная дата регистрации — не заливка, а контур:
+    цвет клетки остаётся за статусом.
     """
     shown = accounts if len(accounts) <= HEAT_SLOTS else accounts[: HEAT_SLOTS - 1]
     cells: list[dict] = []
     for acc in shown:
         state = states[int(acc["id"])]
-        last = state.last_check_at
-        last = last[5:16].replace("T", " ") if last[:2] == "20" else "ещё не было"
-        # Ошибка даты регистрации красит клетку оранжевым, но только исправного
-        # аккаунта: бан, карантин и риск важнее и остаются своими цветами.
-        orange = state.reg_error and state.status == "ok"
+        raw_last = state.last_check_at
+        last = raw_last[:16].replace("T", " ") + " UTC" if raw_last[:2] == "20" else "ещё не было"
+        # Ошибка даты регистрации помечает клетку контуром, но только
+        # исправного аккаунта: бан, карантин и риск важнее.
+        unknown = state.reg_error and state.status == "ok"
         tip = f"{account_repo.display_name(acc)}\n{state.label} · {state.reason}\nпоследняя проверка: {last}"
         if state.reg_error:
             tip += "\nдата регистрации: не определена"
         cells.append({
-            "kind": "account", "id": acc["id"], "level": "orange" if orange else LEVEL[state.status],
+            "kind": "account", "id": acc["id"], "level": "unknown" if unknown else LEVEL[state.status],
             "quarantine": state.quarantine, "tip": tip,
         })
     if len(accounts) > HEAT_SLOTS:
         rest = len(accounts) - (HEAT_SLOTS - 1)
         cells.append({"kind": "next", "rest": rest, "tip": f"Ещё {rest}. Открыть все аккаунты"})
     return cells
+
+
+def _attention_rank(account: Any, state: Any) -> int:
+    """Тяжесть аккаунта для списка «Требуют внимания»: 0 — худшее."""
+    if state.quarantine or state.status == status_repo.BANNED:
+        return 0
+    if state.status == status_repo.RISK:
+        return 1
+    if state.status == status_repo.UNAUTHORIZED:
+        return 2
+    if state.reg_error:
+        return 3
+    return 4
+
+
+def _attention(accounts: list, states: dict) -> list:
+    """Аккаунты, которые требуют внимания: карантин, риск, ограничения, ошибка даты."""
+    picked = [a for a in accounts if _attention_rank(a, states[int(a["id"])]) < 4]
+    picked.sort(key=lambda a: states[int(a["id"])].last_check_at, reverse=True)
+    picked.sort(key=lambda a: _attention_rank(a, states[int(a["id"])]))
+    return picked
+
+
+def _duration_text(seconds: Any) -> str:
+    """Длительность по-русски: «3 ч 14 мин», «14 мин», «20 с»."""
+    try:
+        total = max(0, int(seconds))
+    except (TypeError, ValueError):
+        return "0 с"
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours} ч {minutes} мин" if minutes else f"{hours} ч"
+    if minutes:
+        return f"{minutes} мин"
+    return f"{secs} с"
+
+
+def _event_sentence(event: str, meta: dict, label: str) -> str | None:
+    """Человеческая фраза для частых событий обзора; None — показать label и meta."""
+    if event in ("panel_login", "panel_login_failed") and meta.get("ip"):
+        return f"{label} с {meta['ip']}"
+    if event == "sync_paused" and meta.get("left") is not None:
+        return f"Синхронизация приостановлена, осталось {_duration_text(meta['left'])}"
+    if event == "sync_finished":
+        status = SYNC_STATUS_RU.get(str(meta.get("status", "")), str(meta.get("status", "")))
+        return f"Синхронизация: {status} · ок {meta.get('ok', 0)}, ошибок {meta.get('failed', 0)}"
+    if event == "sync_skipped" and meta.get("reason"):
+        return f"Синхронизация пропущена: {meta['reason']}"
+    if event in ("sync_failed", "sync_crashed", "job_failed") and meta.get("error"):
+        return f"Задача не выполнена: {meta['error']}"
+    if event == "network_checked":
+        return "Сеть: " + ("онлайн" if meta.get("ok") else "офлайн")
+    if event == "auth_flood_wait" and meta.get("seconds") is not None:
+        return f"Telegram просит подождать {_duration_text(meta['seconds'])}"
+    return None
+
+
+def _preview_events(rows: list[Any]) -> list[dict[str, Any]]:
+    """События для обзора: человеческая фраза вместо сырого имени и JSON."""
+    result: list[dict[str, Any]] = []
+    for row in rows:
+        label = EVENT_LABELS.get(row["event"], row["event"])
+        try:
+            parsed = json.loads(row["meta"]) if row["meta"] else {}
+        except (TypeError, json.JSONDecodeError):
+            parsed = {}
+        meta = parsed if isinstance(parsed, dict) else {}
+        sentence = _event_sentence(row["event"], meta, label)
+        result.append({
+            "ts": row["ts"],
+            "level": row["level"],
+            "text": sentence or label,
+            "meta": "" if sentence else _meta_text(row["meta"]),
+        })
+    return result
 
 
 def _all_states(deps: AppDeps) -> dict:
@@ -309,7 +464,7 @@ def _log_rows(rows: list[Any]) -> list[dict[str, Any]]:
     return [
         {
             "id": row["id"],
-            "ts": _short_time(row["ts"]),
+            "ts": row["ts"],
             "level": row["level"],
             "event": row["event"],
             "label": EVENT_LABELS.get(row["event"], row["event"]),
@@ -318,13 +473,6 @@ def _log_rows(rows: list[Any]) -> list[dict[str, Any]]:
         }
         for row in rows
     ]
-
-
-def _short_time(value: str) -> str:
-    """ISO-время базы в вид `2026-10-23 21:10:05`."""
-    if "T" not in value:
-        return value
-    return f"{value[:10]} {value[11:19]}"
 
 
 def _meta_text(raw: str | None) -> str:

@@ -63,7 +63,10 @@
   <p class="muted small">Папок пока нет. <a href="/folders">Создать</a></p>
   {% endif %}
 </details>
-<div id="notice-slot">{% if integrity_notice %}
+<div id="notice-slot">{% if insecure_http %}
+  <div class="notice-bar" role="alert">
+    <span>Панель слушает все сетевые интерфейсы по HTTP без шифрования: токен входа и данные идут открытым текстом. Открывай её с этого устройства или через HTTPS-туннель, либо укажи <code>HOLDER_HOST=127.0.0.1</code> в <code>.env</code>.</span>
+  </div>{% endif %}{% if integrity_notice %}
   <div class="notice-bar" role="alert">
     <span>Файл базы изменялся вне панели. Данные в безопасности, но проверь, что это сделал ты.</span>
     <form method="post" action="/integrity/ack" class="inline">

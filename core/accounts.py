@@ -133,34 +133,39 @@ def mark_ready(
     if not session:
         raise VaultError("пустая сессия")
     blob = vault.encrypt(session.encode("utf-8"), session_aad(account_id))
-    with db.transaction() as tx:
-        cur = tx.execute(
-            """UPDATE accounts
-                  SET auth_state = 'READY',
-                      session_enc = ?,
-                      session_dc = ?,
-                      tg_user_id = ?,
-                      username = ?,
-                      first_name = ?,
-                      last_name = ?,
-                      last_error = NULL,
-                      retry_after = NULL,
-                      synced_at = ?,
-                      updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-                WHERE id = ? AND deleted_at IS NULL""",
-            (
-                blob,
-                dc_id,
-                profile.get("id"),
-                profile.get("username"),
-                profile.get("first_name"),
-                profile.get("last_name"),
-                profile.get("synced_at"),
-                account_id,
-            ),
-        )
-        if cur.rowcount == 0:
-            raise ConflictError("аккаунт не найден")
+    try:
+        with db.transaction() as tx:
+            cur = tx.execute(
+                """UPDATE accounts
+                      SET auth_state = 'READY',
+                          session_enc = ?,
+                          session_dc = ?,
+                          tg_user_id = ?,
+                          username = ?,
+                          first_name = ?,
+                          last_name = ?,
+                          last_error = NULL,
+                          retry_after = NULL,
+                          synced_at = ?,
+                          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                    WHERE id = ? AND deleted_at IS NULL""",
+                (
+                    blob,
+                    dc_id,
+                    profile.get("id"),
+                    profile.get("username"),
+                    profile.get("first_name"),
+                    profile.get("last_name"),
+                    profile.get("synced_at"),
+                    account_id,
+                ),
+            )
+            if cur.rowcount == 0:
+                raise ConflictError("аккаунт не найден")
+    except sqlite3.IntegrityError as exc:
+        # tg_user_id уникален: повторный вход в уже добавленный аккаунт
+        # не должен падать 500 — отдаём понятную ошибку в форму.
+        raise ConflictError("Этот аккаунт уже есть в панели (совпал Telegram ID)") from exc
 
 
 def update_session(

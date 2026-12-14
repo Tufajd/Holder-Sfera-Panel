@@ -94,18 +94,23 @@ SORTS = ("status", "name", "checked", "created")
 STATUS_FILTERS = ("", "ok", "risk", "banned", "unauthorized")
 
 
+CARD_LEVEL = {"ok": "ok", "risk": "warn", "banned": "err", "unauthorized": "idle"}
+
+
 def _cards(accounts: list, by_folder: dict, states: dict) -> list[dict]:
     """Данные карточек и шторки; телефон только в маске, секретов нет."""
     result = []
     for acc in accounts:
         name = account_repo.display_name(acc)
         folders = by_folder.get(int(acc["id"]), [])
+        state = states[int(acc["id"])]
         result.append({
             "id": int(acc["id"]), "name": name, "initial": name.lstrip("@+•")[:1].upper() or "?",
             "emoji": acc["custom_emoji"] or "", "tag": acc["custom_tag"] or "",
             "color": account_repo.safe_color(acc["custom_color"]) or "",
-            "level": states[int(acc["id"])].status, "quarantine": states[int(acc["id"])].quarantine,
-            "state": states[int(acc["id"])].label, "phone": account_repo.display_phone(acc["phone"]),
+            "level": CARD_LEVEL.get(state.status, state.status), "status": state.status,
+            "quarantine": state.quarantine, "state": state.label, "reason": state.reason,
+            "last_check": state.last_check_at, "phone": account_repo.display_phone(acc["phone"]),
             "username": acc["username"] or "", "tg_id": acc["tg_user_id"] or "",
             "synced_at": acc["synced_at"] or "", "folder": folders[0]["name"] if folders else "",
             "avatar": f"/accounts/{acc['id']}/avatar?v={acc['updated_at']}" if acc["avatar_path"] else "",

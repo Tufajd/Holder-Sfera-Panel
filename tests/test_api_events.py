@@ -121,7 +121,7 @@ def test_stream_sends_status_change_event_in_spec_format(client, db, vault):
     assert len(changed) == 1
     message = json.loads(changed[0].split("data: ", 1)[1])
     assert message["event"] == "account.status_changed" and isinstance(message["timestamp"], int)
-    assert message["data"] == {"id": account_id, "status": "risk", "quarantine": False, "label": "risk"}
+    assert message["data"] == {"id": account_id, "status": "risk", "quarantine": False, "label": "риск"}
 
 
 def test_stream_heartbeat_when_quiet_and_stops_on_disconnect(client, db):
@@ -148,7 +148,7 @@ def test_stream_reports_quarantine_flag(client, db, vault):
         return out
     changed = [c for c in asyncio.run(run()) if "status_changed" in c]
     data = json.loads(changed[0].split("data: ", 1)[1])["data"]
-    assert data["quarantine"] is True and data["label"] == "risk · карантин"
+    assert data["quarantine"] is True and data["label"] == "риск"
 
 
 def test_events_endpoint_requires_login(client):

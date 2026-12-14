@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup
 
 from core.config import LOOPBACK
 from core import devices as device_repo
@@ -50,6 +51,27 @@ from web.access import AccessGate
 MAX_BODY = 64 * 1024
 
 
+def html_time(value: Any, mode: str = "rel") -> Markup:
+    """`<time>` с ISO-временем в datetime и читаемым запасным текстом.
+
+    Без JS показывает «2026-12-14 09:08 UTC», а app.js перерисовывает
+    в локальное относительное (`rel`), абсолютное (`abs`) или оба (`both`).
+    """
+    if not value:
+        return Markup("—")
+    raw = str(value)
+    label = raw[:16].replace("T", " ") + " UTC" if "T" in raw else raw
+    return Markup('<time datetime="{}" data-t="{}">{}</time>').format(raw, mode, label)
+
+
+def open_http_warning(settings: Settings | None) -> bool:
+    """Панель слушает все интерфейсы по HTTP: токен идёт открытым текстом."""
+    if settings is None:
+        return False
+    host = (settings.host or "").strip().lower()
+    return host in {"0.0.0.0", "::", ""}
+
+
 class Renderer:
     """Рендер шаблонов с автоматической CSRF-cookie."""
 
@@ -58,6 +80,7 @@ class Renderer:
         templates_dir: Path,
         db: Database | None = None,
         integrity: IntegrityState | None = None,
+        settings: Settings | None = None,
     ) -> None:
         self._templates = Jinja2Templates(directory=str(templates_dir))
         static_dir = Path(templates_dir).parent / "static"
@@ -70,8 +93,10 @@ class Renderer:
                 return "0"
 
         self._templates.env.globals["asset_v"] = asset_v
+        self._templates.env.globals["t"] = html_time
         self._db = db
         self._integrity = integrity
+        self._settings = settings
 
     def render(
         self,
@@ -103,6 +128,7 @@ class Renderer:
         context.setdefault("viewer_owner", is_owner(request))
         context.setdefault("guest_policy", grants)
         context.setdefault("guest_readonly", policy.readonly(grants))
+        context.setdefault("insecure_http", open_http_warning(self._settings))
         if self._db is not None:
             context.setdefault("sidebar_tree", folder_repo.tree(self._db.conn))
             if self._integrity is not None:

@@ -92,8 +92,40 @@ def _announce(settings, net_label: str | None = None, active_token: str | None =
             print("HOLDER_TOKEN из .env не используется. Чтобы зафиксировать его, задайте HOLDER_TOKEN_MODE=fixed.")
 
 
+REQUIRED_MODULES = (
+    ("fastapi", "fastapi"),
+    ("uvicorn", "uvicorn"),
+    ("telethon", "telethon"),
+    ("cryptography", "cryptography"),
+    ("jinja2", "jinja2"),
+    ("multipart", "python-multipart"),
+    ("structlog", "structlog"),
+    ("httpx", "httpx"),
+    ("socks", "python-socks"),
+)
+
+
+def _check_dependencies() -> str | None:
+    """Проверить зависимости до старта: без python-multipart падают все POST-формы."""
+    import importlib.util
+
+    missing = [
+        package for module, package in REQUIRED_MODULES
+        if importlib.util.find_spec(module) is None
+    ]
+    if missing:
+        return (
+            "не установлены зависимости: " + ", ".join(missing)
+            + ". Установите: pip install -r requirements.txt"
+        )
+    return None
+
+
 def main() -> int:
     """Запустить панель и вернуть код выхода процесса."""
+    missing = _check_dependencies()
+    if missing:
+        return _fail(missing, 2)
     from core.bootstrap import build_core, shutdown
     from core.config import ConfigError, ensure_layout, load_env, settings_from_env
     from core.errors import VaultError

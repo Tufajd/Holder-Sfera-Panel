@@ -22,6 +22,12 @@ from core.quarantine import QUARANTINE_FOLDER
 
 OK, RISK, BANNED, UNAUTHORIZED = "ok", "risk", "banned", "unauthorized"
 STATUSES = (OK, RISK, BANNED, UNAUTHORIZED)
+STATUS_LABELS = {
+    OK: "в порядке",
+    RISK: "риск",
+    BANNED: "забанен",
+    UNAUTHORIZED: "не авторизован",
+}
 
 
 @dataclass(frozen=True)
@@ -51,8 +57,8 @@ class AccountState:
 
     @property
     def label(self) -> str:
-        """Подпись для бейджа."""
-        return f"{self.status} · карантин" if self.quarantine else self.status
+        """Подпись статуса для бейджа; карантин выводится отдельной меткой."""
+        return STATUS_LABELS.get(self.status, self.status)
 
 
 def last_check(account: Any) -> str:

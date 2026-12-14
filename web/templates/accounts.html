@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
+{% set state_ru = {'ok': 'в порядке', 'risk': 'риск', 'banned': 'забанен', 'unauthorized': 'не авторизован'} %}
 <h1>Аккаунты</h1>
 
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
@@ -11,7 +12,7 @@
   {% if selected %}<input type="hidden" name="folder" value="{{ selected }}">{% endif %}
   <select name="status" aria-label="Статус">
     <option value="">Все статусы</option>
-    {% for value, label in (('ok', 'ok'), ('risk', 'risk'), ('banned', 'banned'), ('unauthorized', 'unauthorized')) %}
+    {% for value, label in (('ok', 'в порядке'), ('risk', 'риск'), ('banned', 'забанен'), ('unauthorized', 'не авторизован')) %}
     <option value="{{ value }}" {{ 'selected' if state_filter == value }}>{{ label }}</option>
     {% endfor %}
   </select>
@@ -70,7 +71,7 @@
   <p class="muted small">
     {% if folder_path %}Папка: {{ folder_path }}{% if selected != 'none' %} (с вложенными){% endif %}{% endif %}
     {% if q %}{% if folder_path %} · {% endif %}Найдено: {{ accounts|length }} из {{ in_scope }}{% endif %}
-    {% if state_filter %} · статус: {{ state_filter }}{% endif %}
+    {% if state_filter %} · статус: {{ state_ru.get(state_filter, state_filter) }}{% endif %}
     {% if sort != 'status' %} · сортировка: {{ sort }}{% endif %}
     · <a href="/accounts">сбросить</a>
   </p>
@@ -87,10 +88,15 @@
         </span>
         <span class="ctext">
           <span class="cname">{{ c.name }}</span>
+          <span class="csub muted small">{% if c.username %}@{{ c.username }}{% else %}{{ c.phone }}{% endif %}</span>
+          {% if c.reason %}<span class="creason small {{ 'warn' if c.status != 'ok' else 'muted' }}">{{ c.reason }}</span>{% endif %}
           <span class="cmeta">
             <span class="dot lvl-{{ c.level }}" title="{{ c.state }}"></span>
+            <span class="small">{{ c.state }}</span>
+            {% if c.quarantine %}<span class="badge q-tag">карантин</span>{% endif %}
             {% if c.tag %}<span class="badge">{{ c.tag }}</span>{% endif %}
-            {% if c.folder %}<span class="muted small">{{ c.folder }}</span>{% endif %}
+            {% if c.folder %}<span class="muted small cfolder" title="{{ c.folder }}">{{ c.folder }}</span>{% endif %}
+            {% if c.last_check %}<span class="muted small">проверен {{ t(c.last_check) }}</span>{% endif %}
           </span>
         </span>
       </a>
@@ -117,7 +123,8 @@
           <span class="avatar placeholder small">?</span>
           {% endif %}
           <span class="name">{% if a.custom_emoji %}{{ a.custom_emoji }} {% endif %}{{ a.custom_name or real_name or a.phone }}</span>
-          {% set st = states[a.id] %}<span class="badge {{ st.status }}{% if st.quarantine %} quarantine{% endif %}" data-acc-badge="{{ a.id }}">{{ st.label }}</span>
+          {% set st = states[a.id] %}<span class="badge {{ st.status }}" data-acc-badge="{{ a.id }}">{{ st.label }}</span>
+          <span class="badge q-tag" data-acc-q="{{ a.id }}"{% if not st.quarantine %} hidden{% endif %}>карантин</span>
           <span class="muted small">{{ a.phone }}</span>
           {% if a.username %}<span class="muted small">@{{ a.username }}</span>{% endif %}
           {% if a.custom_tag %}<span class="badge">{{ a.custom_tag }}</span>{% endif %}
@@ -143,8 +150,8 @@
   </form>
   {% else %}
   <p class="muted">
-    {% if q %}Ничего не найдено по «{{ q }}»{% if state_filter %} со статусом {{ state_filter }}{% endif %}.
-    {% elif state_filter %}Нет аккаунтов со статусом {{ state_filter }}.
+    {% if q %}Ничего не найдено по «{{ q }}»{% if state_filter %} со статусом {{ state_ru.get(state_filter, state_filter) }}{% endif %}.
+    {% elif state_filter %}Нет аккаунтов со статусом «{{ state_ru.get(state_filter, state_filter) }}».
     {% elif folder_path %}В этой папке пока нет аккаунтов.
     {% else %}Пока ни одного аккаунта.{% endif %}
   </p>

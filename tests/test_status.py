@@ -1,4 +1,4 @@
-"""Статусы ok/risk/banned/unauthorized, флаг карантина, порядок вывода, 20 клеток карты."""
+"""Статусы ok/risk/banned/unauthorized, флаг карантина, порядок вывода, клетки карты."""
 
 from __future__ import annotations
 
@@ -40,7 +40,13 @@ def test_quarantine_flag_from_spamblock_and_folder(db, vault):
     limited = _ready(db, vault, "+79990001005", 4)
     db.conn.execute("UPDATE accounts SET spam_state='limited' WHERE id=?", (limited,))
     state = _state(db, limited)
-    assert state.quarantine and state.status == st.RISK and state.label == "risk · карантин"
+    assert state.quarantine and state.status == st.RISK
+    # Карантин — отдельная метка; подпись статуса остаётся по уровню риска.
+    assert state.label == "риск"
+    assert st.STATUS_LABELS == {
+        st.OK: "в порядке", st.RISK: "риск",
+        st.BANNED: "забанен", st.UNAUTHORIZED: "не авторизован",
+    }
     flooded = _ready(db, vault, "+79990001006", 5)
     quarantine.quarantine_account(db, flooded, "PEER_FLOOD")
     states = st.states_for(db.conn, repo.list_accounts(db.conn))
@@ -69,15 +75,35 @@ def test_sorting_groups_then_last_check_then_id(db, vault):
     assert ids.index(unauth) > ids.index(ok_old)                       # пустая проверка в конце группы
 
 
-def test_heat_map_twenty_slots_with_plus_n(db, vault):
-    for i in range(25):
+def test_attention_orders_by_severity_and_skips_healthy(db, vault):
+    from web.routes.pages import _attention
+
+    healthy = _ready(db, vault, "+79990001020", 20)
+    risk = _ready(db, vault, "+79990001021", 21)
+    quarantined = _ready(db, vault, "+79990001022", 22)
+    unauth = repo.create_account(db, "+79990001023")
+    db.conn.execute("UPDATE accounts SET last_error = 'сеть' WHERE id = ?", (risk,))
+    db.conn.execute("UPDATE accounts SET spam_state = 'limited' WHERE id = ?", (quarantined,))
+    rows = repo.list_accounts(db.conn)
+    picked = _attention(rows, st.states_for(db.conn, rows))
+    ids = [int(r["id"]) for r in picked]
+    assert ids == [quarantined, risk, unauth]
+    assert healthy not in ids
+
+
+def test_heat_map_slots_with_plus_n(db, vault):
+    extra = 5
+    for i in range(HEAT_SLOTS + extra):
         repo.create_account(db, f"+7999100{i:04d}")
     rows = repo.list_accounts(db.conn)
     cells = _heat(rows, st.states_for(db.conn, rows))
     assert len(cells) == HEAT_SLOTS
-    assert [c["kind"] for c in cells].count("account") == 19
-    assert cells[-1] == {"kind": "next", "rest": 6, "tip": "Ещё 6. Открыть все аккаунты"}
-    exact = _heat(rows[:20], st.states_for(db.conn, rows[:20]))
-    assert len(exact) == 20 and all(c["kind"] == "account" for c in exact)
+    assert [c["kind"] for c in cells].count("account") == HEAT_SLOTS - 1
+    assert cells[-1] == {
+        "kind": "next", "rest": extra + 1,
+        "tip": f"Ещё {extra + 1}. Открыть все аккаунты",
+    }
+    exact = _heat(rows[:HEAT_SLOTS], st.states_for(db.conn, rows[:HEAT_SLOTS]))
+    assert len(exact) == HEAT_SLOTS and all(c["kind"] == "account" for c in exact)
     assert len(_heat(rows[:3], st.states_for(db.conn, rows[:3]))) == 3
     assert _heat([], {}) == []

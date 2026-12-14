@@ -339,7 +339,7 @@ def create_app(
         db=db,
         vault=vault,
         auth=auth,
-        renderer=Renderer(templates_dir or WEB_DIR / "templates", db=db, integrity=state),
+        renderer=Renderer(templates_dir or WEB_DIR / "templates", db=db, integrity=state, settings=settings),
         sync=sync,
         send=send,
         codes=codes,

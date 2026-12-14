@@ -117,16 +117,21 @@
 
   function renderCard(row) {
     var st = statusInfo(row);
-    var tags = [];
+    var metaParts = [];
     if (row.installed_version && row.installed_version !== 'Встроен') {
-      tags.push('Установлено ' + row.installed_version);
+      metaParts.push(row.installed_version + (!row.update_available && row.latest_version ? ' · актуально' : ''));
+    } else if (row.installed_version === 'Встроен') {
+      metaParts.push('встроен');
     }
-    tags.push(row.latest_version ? 'Релиз ' + row.latest_version : 'Релиз не проверен');
-    if (row.reference_version) tags.push('Закреплено ' + row.reference_version);
-    if (row.pypi_version && row.id === 'tgconvertor') tags.push('PyPI ' + row.pypi_version);
-    var meta = tags.map(function (tag) {
-      return '<span class="converter-badge">' + escapeHtml(tag) + '</span>';
-    }).join('');
+    if (row.update_available && row.latest_version) metaParts.push('на GitHub ' + row.latest_version);
+    if (!row.installed_version && row.latest_version) metaParts.push('релиз ' + row.latest_version);
+    if (row.reference_version && row.reference_version !== row.installed_version) {
+      metaParts.push('закреплено ' + row.reference_version);
+    }
+    if (row.pypi_version && row.id === 'tgconvertor') metaParts.push('PyPI ' + row.pypi_version);
+    var meta = metaParts.length
+      ? '<p class="converter-metaline">' + escapeHtml(metaParts.join(' · ')) + '</p>'
+      : '';
     var note;
     if (row.update_available) {
       note = 'На GitHub вышел ' + (row.latest_version || 'новый релиз')
@@ -169,7 +174,7 @@
       + '<div class="converter-direction">' + escapeHtml(row.direction) + '</div>'
       + '<p class="converter-description">' + escapeHtml(row.description) + '</p>'
       + '<p class="converter-scope">' + escapeHtml(row.scope) + '</p>'
-      + '<div class="converter-meta">' + meta + '</div>'
+      + meta
       + (checked ? '<p class="converter-checked">' + escapeHtml(checked) + '</p>' : '')
       + '<p class="converter-note">' + escapeHtml(note) + '</p>'
       + '<div class="converter-actions">' + action + repo + '</div>'

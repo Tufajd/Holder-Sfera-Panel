@@ -35,7 +35,8 @@
     <span class="avatar placeholder small">?</span>
     {% endif %}
     <span class="name">{% if a.custom_emoji %}{{ a.custom_emoji }} {% endif %}{{ a.custom_name or real_name or a.phone }}</span>
-    {% set st = states[a.id] %}<span class="badge {{ st.status }}{% if st.quarantine %} quarantine{% endif %}" data-acc-badge="{{ a.id }}">{{ st.label }}</span>
+    {% set st = states[a.id] %}<span class="badge {{ st.status }}" data-acc-badge="{{ a.id }}">{{ st.label }}</span>
+    <span class="badge q-tag" data-acc-q="{{ a.id }}"{% if not st.quarantine %} hidden{% endif %}>карантин</span>
     <span class="muted small">{{ a.phone }}{% if a.username %} · @{{ a.username }}{% endif %}</span>
   </a>
   {% if sync_available %}
