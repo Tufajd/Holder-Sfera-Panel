@@ -186,7 +186,13 @@
 
   function closeModal() {
     var nodes = document.querySelectorAll('.modal, .modal-back');
-    for (var i = 0; i < nodes.length; i += 1) { nodes[i].remove(); }
+    for (var i = 0; i < nodes.length; i += 1) {
+      (function (node) {
+        if (node.classList.contains('closing')) { return; }
+        node.classList.add('closing');
+        window.setTimeout(function () { node.remove(); }, 190);
+      })(nodes[i]);
+    }
   }
 
   /* После смены роли сервер отдаёт новый снимок. Если текущее устройство

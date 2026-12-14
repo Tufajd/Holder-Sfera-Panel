@@ -1708,6 +1708,33 @@ def test_mark_ready_duplicate_tg_id_is_conflict(db, vault):
     assert repo.get_account(db.conn, second)["auth_state"] == "NEW"
 
 
+def test_nav_puts_secondary_sections_into_more_menu(client):
+    login(client)
+
+    page = client.get("/").text
+    nav = page.split('id="nav"', 1)[1].split("</nav>", 1)[0]
+
+    assert 'class="nav-more"' in nav and 'id="nav-more"' in nav
+    menu = nav.split('class="nav-more-menu"', 1)[1]
+    for href in ('/logs', '/diagnostics', '/expert'):
+        assert f'href="{href}"' in menu
+    assert 'data-page="board"' in nav and 'data-page="settings"' in nav
+
+
+def test_insecure_http_notice_can_be_dismissed(db, vault, tmp_path):
+    from core.auth_fsm import AuthService
+
+    service = AuthService(db, vault, FakePort)
+    app = create_app(make_settings(tmp_path, host="0.0.0.0"), db, vault, service)
+    client = TestClient(app, base_url="http://127.0.0.1:8081", follow_redirects=False)
+    login(client)
+
+    page = client.get("/").text
+
+    assert 'data-notice-id="insecure-http"' in page
+    assert "data-notice-dismiss" in page and ">×<" in page
+
+
 def test_account_page_localizes_and_folds_raw_values(client, db, vault):
     account_id = repo.create_account(db, "+79990000603")
     repo.mark_ready(

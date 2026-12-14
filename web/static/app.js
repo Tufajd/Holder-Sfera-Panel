@@ -321,7 +321,7 @@
   function moveInk(animate) {
     var nav = $('#nav');
     var ink = nav && $('.nav-ink', nav);
-    var active = nav && $('a.on', nav);
+    var active = nav && ($('#nav > a.on', nav) || $('.nav-more > summary.on', nav));
     if (!ink || !active) {
       if (ink) { ink.style.opacity = '0'; }
       return;
@@ -352,6 +352,12 @@
     $$('#nav a').forEach(function (link) {
       link.classList.toggle('on', link.getAttribute('data-page') === page);
     });
+    var more = $('#nav-more');
+    if (more) {
+      var summary = $('summary', more);
+      if (summary) { summary.classList.toggle('on', !!$('a.on', more)); }
+      more.open = false;
+    }
   }
 
   /* ---------- время: локально и по-человечески ---------- */
@@ -455,8 +461,14 @@
       var id = badge.getAttribute('data-acc-badge');
       var item = badges[id];
       if (!item) { return; }
-      if (badge.textContent !== item.label) { badge.textContent = item.label; }
+      var changed = badge.textContent !== item.label;
       badge.className = 'badge ' + item.status;
+      if (changed) {
+        badge.textContent = item.label;
+        void badge.offsetWidth;
+        badge.classList.add('bump');
+        badge.addEventListener('animationend', function () { badge.classList.remove('bump'); }, { once: true });
+      }
       var q = badge.parentNode && badge.parentNode.querySelector('[data-acc-q="' + id + '"]');
       if (q) { q.hidden = !item.quarantine; }
     });
@@ -477,6 +489,7 @@
         });
         tick();
         fmtTimes();
+        stagger();
       })
       .catch(function () { /* следующий опрос повторит */ });
   }
@@ -998,7 +1011,12 @@
 
   function closeModal() {
     if (tdataTimer) { window.clearTimeout(tdataTimer); tdataTimer = null; }
-    $$('.modal, .modal-back').forEach(function (node) { node.remove(); });
+    $$('.modal, .modal-back').forEach(function (node) {
+      if (node.classList.contains('closing')) { return; }
+      if (node.hidden) { node.remove(); return; }
+      node.classList.add('closing');
+      window.setTimeout(function () { node.remove(); }, 190);
+    });
   }
 
   /* перехват в фазе захвата: карточка открывает шторку, без JS остаётся обычная ссылка */
@@ -1015,7 +1033,16 @@
   }, true);
 
   document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape') { closeSheet(); closeModal(); }
+    if (event.key !== 'Escape') { return; }
+    var more = $('#nav-more');
+    if (more && more.open) { more.open = false; return; }
+    closeSheet(); closeModal();
+  });
+  document.addEventListener('click', function (event) {
+    var more = $('#nav-more');
+    if (more && more.open && event.target && event.target.closest && !event.target.closest('#nav-more')) {
+      more.open = false;
+    }
   });
 
   /* ---------- сессии аккаунта ---------- */
@@ -2562,6 +2589,57 @@
     });
   }
 
+  /* ---------- живые мелочи: уведомления, риппл, стаггер ---------- */
+  function applyNotices(root) {
+    $$('[data-notice-id]', root || document).forEach(function (bar) {
+      var id = bar.getAttribute('data-notice-id');
+      var dismissed = false;
+      try { dismissed = window.localStorage.getItem('holder.notice.' + id) === '1'; } catch (e) { /* без хранилища */ }
+      if (dismissed && !bar.classList.contains('notice-out')) { bar.hidden = true; }
+    });
+  }
+
+  function dismissNotice(button) {
+    var bar = button.closest('[data-notice-id]');
+    if (!bar) { return; }
+    var id = bar.getAttribute('data-notice-id');
+    try { if (id) { window.localStorage.setItem('holder.notice.' + id, '1'); } } catch (e) { /* без хранилища */ }
+    bar.classList.add('notice-out');
+    window.setTimeout(function () { bar.hidden = true; }, 340);
+  }
+
+  function stagger() {
+    $$('[data-stagger]').forEach(function (box) {
+      Array.prototype.forEach.call(box.children, function (child, index) {
+        child.style.setProperty('--i', String(Math.min(index, 14)));
+      });
+    });
+  }
+
+  function ripple(host, event) {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) { return; }
+    var rect = host.getBoundingClientRect();
+    var size = Math.max(rect.width, rect.height) * 2.2;
+    var span = document.createElement('span');
+    span.className = 'ripple';
+    span.style.width = span.style.height = size + 'px';
+    span.style.left = (event.clientX - rect.left - size / 2) + 'px';
+    span.style.top = (event.clientY - rect.top - size / 2) + 'px';
+    host.appendChild(span);
+    window.setTimeout(function () { span.remove(); }, 620);
+  }
+
+  document.addEventListener('pointerdown', function (event) {
+    if (event.button && event.button !== 0) { return; }
+    var target = event.target;
+    if (!target || !target.closest) { return; }
+    var notice = target.closest('[data-notice-dismiss]');
+    if (notice) { dismissNotice(notice); return; }
+    var host = target.closest('button, a.button, .mini, .chip, .seg-btn, .fold-head, .export-format-card');
+    if (!host || host.disabled || host.getAttribute('aria-disabled') === 'true') { return; }
+    ripple(host, event);
+  });
+
   /* ---------- запуск ---------- */
   function initPage() {
     markTheme();
@@ -2577,6 +2655,8 @@
     refreshAccess();
     tick();
     fmtTimes();
+    stagger();
+    applyNotices();
     document.dispatchEvent(new Event('holder:page-init'));
   }
 

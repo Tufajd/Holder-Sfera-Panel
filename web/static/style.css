@@ -748,16 +748,18 @@ main.enter-next{animation:enterNext .34s var(--ease-out) both}
 main.enter-prev{animation:enterPrev .34s var(--ease-out) both}
 main.enter-fade{animation:enterFade .28s var(--ease-out) both}
 
-/* появление блоков: карточки, строки, панели настроек */
+/* появление блоков: карточки, строки, панели настроек.
+   fill-mode: backwards — после появления анимация не держит transform,
+   иначе :hover-подъём карточек не срабатывает. */
 .grid .card,.cards li,.list li,.panel,.sess,.glass.warn-box,.glass.heat-box,.glass.table-box{
-  animation:riseIn .46s var(--ease-out) both;
+  animation:riseIn .46s var(--ease-out) backwards;
 }
 .grid .card:nth-child(2),.cards li:nth-child(2),.list li:nth-child(2),.panel:nth-child(2){animation-delay:.045s}
 .grid .card:nth-child(3),.cards li:nth-child(3),.list li:nth-child(3),.panel:nth-child(3){animation-delay:.09s}
 .grid .card:nth-child(4),.cards li:nth-child(4),.list li:nth-child(4),.panel:nth-child(4){animation-delay:.135s}
 .grid .card:nth-child(5),.cards li:nth-child(5),.list li:nth-child(5),.panel:nth-child(5){animation-delay:.18s}
 .cards li:nth-child(n+6),.list li:nth-child(n+6),.panel:nth-child(n+6){animation-delay:.2s}
-details[open]>:not(summary){animation:riseIn .3s var(--ease-out) both}
+details[open]>:not(summary){animation:riseIn .3s var(--ease-out) backwards}
 .menu-body{animation:popInMenu .18s var(--ease-out)}
 
 /* плавная смена темы одним таймингом */
@@ -1255,3 +1257,119 @@ body.leaving.login-body::after{opacity:0;transition:opacity .5s var(--ease)}
   .dev-actions .mini{flex:1 1 auto;justify-content:center}
   .dev-title{font-size:.88rem}
 }
+
+/* ============================================================
+   23. «Ещё» в шапке, закрытие уведомлений, движение
+   ============================================================ */
+.nav-more{position:relative;display:flex;align-items:center}
+.nav-more>summary{
+  position:relative;z-index:1;display:inline-flex;align-items:center;gap:6px;list-style:none;cursor:pointer;
+  white-space:nowrap;padding:8px 14px;border-radius:999px;color:var(--muted);
+  font-size:.875rem;font-weight:500;
+  transition:color .28s var(--ease),background-color .2s var(--ease),transform .18s var(--ease);
+}
+.nav-more>summary::-webkit-details-marker{display:none}
+.nav-more>summary:hover{color:var(--text);background:color-mix(in srgb,var(--text) 7%,transparent)}
+.js .nav-more>summary.on{color:var(--on);font-weight:600;background:none}
+.js .nav-more>summary.on:hover{background:none}
+.nav-caret{
+  display:inline-block;width:6px;height:6px;font-style:normal;
+  border-right:1.7px solid currentColor;border-bottom:1.7px solid currentColor;
+  transform:rotate(45deg) translate(-1px,-1px);transition:transform .28s var(--ease-out);
+}
+.nav-more[open] .nav-caret{transform:rotate(-135deg) translate(-1px,-1px)}
+.nav-more-menu{
+  position:absolute;top:calc(100% + 12px);right:0;z-index:60;min-width:196px;display:grid;gap:2px;padding:6px;
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--shadow-lg);
+}
+.nav-more[open] .nav-more-menu{animation:navMenuIn .22s var(--ease-out) backwards}
+.nav-more-menu::before{content:"";position:absolute;left:0;right:0;top:-12px;height:12px}
+.nav-more-menu a{
+  display:block;padding:9px 12px;border-radius:var(--r-xs);color:var(--text);
+  font-size:.875rem;font-weight:500;white-space:nowrap;
+  transition:background-color .16s var(--ease),color .16s var(--ease),padding-left .18s var(--ease);
+}
+.nav-more-menu a:hover{background:var(--hover);padding-left:16px}
+.nav-more-menu a.on{color:var(--accent);background:var(--accent-soft)}
+@keyframes navMenuIn{from{opacity:0;transform:translateY(-7px) scale(.96);filter:blur(4px)}to{opacity:1;transform:none;filter:none}}
+
+@media(min-width:720px) and (max-width:1023px){
+  .top{gap:8px}
+  .brand{font-size:.98rem}
+  #nav a,.nav-more>summary{padding:8px 10px;font-size:.8rem}
+}
+
+.notice-bar{
+  max-height:260px;overflow:hidden;
+  transition:opacity .28s var(--ease),transform .28s var(--ease),max-height .32s var(--ease),padding .32s var(--ease),margin .32s var(--ease),border-width .32s var(--ease);
+}
+.notice-bar[hidden]{display:none!important}
+.notice-bar.notice-out{opacity:0;transform:translateY(-8px);max-height:0;padding-top:0;padding-bottom:0;margin-top:0;margin-bottom:0;border-width:0}
+.notice-bar .notice-x{
+  flex:none;width:32px;min-height:32px;padding:0;margin-left:auto;border-radius:50%;
+  background:transparent;background-image:none;color:inherit;border:1px solid color-mix(in srgb,currentColor 34%,transparent);
+  box-shadow:none;font-size:1.1rem;line-height:1;letter-spacing:0;
+  transition:background-color .2s var(--ease),transform .25s var(--ease-out),color .2s;
+}
+.notice-bar .notice-x:active{transform:rotate(90deg) scale(.9)}
+
+/* --- волна нажатия --- */
+button,a.button,.mini,.chip,.seg-btn,.fold-head,.export-format-card{position:relative}
+button,a.button,.mini,.chip,.seg-btn,.fold-head{overflow:hidden}
+.ripple{
+  position:absolute;border-radius:50%;pointer-events:none;z-index:3;
+  background:currentColor;opacity:.2;transform:scale(0);
+  animation:ripple .58s var(--ease-out) forwards;
+}
+@keyframes ripple{to{transform:scale(1);opacity:0}}
+
+/* --- появление страницы и списков --- */
+main > *:not(script){animation:riseIn .5s var(--ease-out) backwards}
+main > :nth-child(2){animation-delay:.045s}
+main > :nth-child(3){animation-delay:.085s}
+main > :nth-child(4){animation-delay:.125s}
+main > :nth-child(5){animation-delay:.16s}
+main > :nth-child(6){animation-delay:.19s}
+main > :nth-child(n+7){animation-delay:.22s}
+main [data-stagger] > *{animation:riseIn .46s var(--ease-out) backwards;animation-delay:calc(var(--i,0) * 34ms)}
+main .heat[data-stagger] > *{animation:cellPop .42s var(--ease-out) backwards;animation-delay:calc(var(--i,0) * 14ms)}
+@keyframes cellPop{from{opacity:0;transform:scale(.35)}55%{opacity:1;transform:scale(1.08)}to{opacity:1;transform:none}}
+
+/* --- бейджи, фокус, переключатели --- */
+.badge{transition:color .25s var(--ease),border-color .25s var(--ease),background-color .25s var(--ease),transform .25s var(--ease-out)}
+.badge.bump{animation:badgePop .36s var(--ease-out)}
+@keyframes badgePop{0%{transform:scale(.86)}55%{transform:scale(1.1)}100%{transform:scale(1)}}
+input[type=checkbox]:checked{animation:checkPop .26s var(--ease-out)}
+input[type=radio]:checked{animation:checkPop .26s var(--ease-out)}
+@keyframes checkPop{0%{transform:scale(.8)}60%{transform:scale(1.1)}100%{transform:scale(1)}}
+.switch .knob{transition:transform .3s var(--ease-out),background-color .25s var(--ease),width .2s var(--ease)}
+.switch-line:active .switch .knob{width:23px}
+.switch-line input:checked:active+.switch .knob{transform:translateX(15px);width:23px}
+.seg-btn,.chip{transition:color .2s var(--ease),background-color .2s var(--ease),border-color .2s var(--ease),transform .16s var(--ease),box-shadow .2s var(--ease)}
+.seg-btn:active,.chip:active{transform:scale(.95)}
+.account-menu summary{transition:color .2s var(--ease),border-color .2s var(--ease),background-color .2s var(--ease),transform .2s var(--ease)}
+.account-menu summary:active{transform:scale(.92)}
+.account-menu[open] summary{color:var(--text);border-color:var(--line-strong);background:var(--raise)}
+.converter-track span{transition:width .4s var(--ease-out)}
+#toast{-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+
+/* --- карточки, панели, строки --- */
+.avatar{transition:transform .3s var(--ease-out),box-shadow .25s var(--ease)}
+.converter-card,.panel,.sess{transition:transform .25s var(--ease),box-shadow .25s var(--ease),border-color .25s var(--ease)}
+@media(hover:hover){
+  button:not(.notice-x):not(:disabled):hover,a.button:not(.notice-x):not([aria-disabled="true"]):hover{transform:translateY(-1px)}
+  button:not(.notice-x):not(:disabled):active,a.button:not(.notice-x):active{transform:translateY(0) scale(.97)}
+  .notice-bar .notice-x:hover{background:color-mix(in srgb,currentColor 14%,transparent);transform:rotate(90deg);filter:none;box-shadow:none}
+  .converter-card:hover{transform:translateY(-3px);box-shadow:var(--shadow-md);border-color:var(--line-strong)}
+  .panel:hover{border-color:color-mix(in srgb,var(--text) 14%,var(--line-soft))}
+  .sess:hover{transform:translateY(-1px);border-color:var(--line-strong)}
+  .list a:hover .avatar,.drow-main:hover .avatar{transform:scale(1.08)}
+  .chip:hover{transform:translateY(-1px)}
+  .fold-head:hover{background:color-mix(in srgb,var(--text) 4%,transparent)}
+}
+
+/* --- закрытие модалок --- */
+.modal.closing{animation:modalOut .17s var(--ease) forwards}
+.modal-back.closing{animation:fadeOut .17s var(--ease) forwards}
+@keyframes modalOut{to{opacity:0;transform:translate(-50%,-50%) scale(.96)}}
+@keyframes fadeOut{to{opacity:0}}

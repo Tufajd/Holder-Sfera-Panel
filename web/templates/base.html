@@ -39,10 +39,16 @@
     <a href="/folders" data-page="folders" class="{{ 'on' if page == 'folders' else '' }}">Папки</a>
     <a href="/send" data-page="send" class="{{ 'on' if page == 'send' else '' }}">Отправка</a>
     <a href="/settings" data-page="settings" class="{{ 'on' if page == 'settings' else '' }}">Настройки</a>
-    {% if viewer_admin or guest_policy.logs %}<a href="/logs" data-page="logs" class="{{ 'on' if page == 'logs' else '' }}">Журнал</a>{% endif %}
-    {% if viewer_admin %}<a href="/diagnostics" data-page="diagnostics" class="{{ 'on' if page == 'diagnostics' else '' }}">Диагностика</a>{% endif %}
-    {% if viewer_admin %}<a href="/expert" data-page="expert" class="{{ 'on' if page == 'expert' else '' }}">Конвертеры</a>{% endif %}
-    {% if viewer_owner %}<a href="/devices" data-page="devices" class="{{ 'on' if page == 'devices' else '' }}">Устройства</a>{% endif %}
+    {% set more_pages = ['logs', 'diagnostics', 'expert', 'devices'] %}
+    <details class="nav-more" id="nav-more">
+      <summary class="{{ 'on' if page in more_pages else '' }}" aria-label="Ещё разделы">Ещё<i class="nav-caret" aria-hidden="true"></i></summary>
+      <div class="nav-more-menu">
+        {% if viewer_admin or guest_policy.logs %}<a href="/logs" data-page="logs" class="{{ 'on' if page == 'logs' else '' }}">Журнал</a>{% endif %}
+        {% if viewer_admin %}<a href="/diagnostics" data-page="diagnostics" class="{{ 'on' if page == 'diagnostics' else '' }}">Диагностика</a>{% endif %}
+        {% if viewer_admin %}<a href="/expert" data-page="expert" class="{{ 'on' if page == 'expert' else '' }}">Конвертеры</a>{% endif %}
+        {% if viewer_owner %}<a href="/devices" data-page="devices" class="{{ 'on' if page == 'devices' else '' }}">Устройства</a>{% endif %}
+      </div>
+    </details>
   </nav>
   <form method="post" action="/logout" class="inline">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -64,8 +70,9 @@
   {% endif %}
 </details>
 <div id="notice-slot">{% if insecure_http %}
-  <div class="notice-bar" role="alert">
+  <div class="notice-bar" role="alert" data-notice-id="insecure-http">
     <span>Панель слушает все сетевые интерфейсы по HTTP без шифрования: токен входа и данные идут открытым текстом. Открывай её с этого устройства или через HTTPS-туннель, либо укажи <code>HOLDER_HOST=127.0.0.1</code> в <code>.env</code>.</span>
+    <button type="button" class="notice-x" data-notice-dismiss aria-label="Скрыть уведомление" title="Скрыть">×</button>
   </div>{% endif %}{% if integrity_notice %}
   <div class="notice-bar" role="alert">
     <span>Файл базы изменялся вне панели. Данные в безопасности, но проверь, что это сделал ты.</span>
