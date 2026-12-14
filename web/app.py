@@ -36,13 +36,14 @@ from core.send import SendService
 from core.sync import SyncService
 from core.tdata_import import TdataImportService
 from core.telethon_import import TelethonImportService
+from core import devices as device_repo
 from web import policy, security
 from web.access import AccessGate
 from web.deps import (
-    MAX_BODY, AppDeps, Renderer, active_panel_token, host_of, import_limit,
-    is_admin, is_external, is_https,
+    MAX_BODY, AppDeps, Renderer, active_panel_token, client_ip, cookie_flags, device_of, host_of,
+    import_limit, is_admin, is_external, is_https,
 )
-from web.routes import accounts, api, diagnostics, events, export, folders, imports, messages, pages, profiles, session
+from web.routes import accounts, api, diagnostics, devices, events, export, folders, imports, messages, pages, profiles, session
 from web.routes import tdata as tdata_routes
 from web.routes import converters as converter_routes
 from web.routes import settings as settings_routes
@@ -55,6 +56,20 @@ PUBLIC_PATHS = frozenset({"/login", "/healthz"})
 def _is_public(path: str) -> bool:
     """Пускает ли маршрут без сессии."""
     return path in PUBLIC_PATHS or path.startswith("/static/")
+
+
+def _is_document(request: Request) -> bool:
+    """Открытие страницы человеком, а не фоновый поток или запрос API.
+
+    Выборы главного идут только по такому запросу: иначе открытая на телефоне
+    вкладка перехватывала бы роль сразу после перезапуска панели, обогнав
+    машину, с которой панель подняли.
+    """
+    if request.method != "GET":
+        return False
+    if request.url.path == "/events" or request.url.path.startswith("/api/"):
+        return False
+    return "text/html" in request.headers.get("accept", "")
 
 
 def _body_too_large(request: Request, limit: int) -> bool:
@@ -343,16 +358,19 @@ def create_app(
         access=gate,
         problems=problems,
         housekeeping=housekeeping,
+        devices=device_repo.Registry(db, vault),
     )
     app.state.limiter = security.LoginLimiter()
     app.state.sync_task = None
     app.state.started_at = time.time()
+    if alerts is not None:
+        alerts.attach_devices(app.state.deps.devices, started_at=app.state.started_at)
     app.mount("/static", StaticFiles(directory=str(WEB_DIR / "static")), name="static")
 
     app.middleware("http")(_guard)
 
     cleanup_orphans(upload_root(settings))
-    for module in (session, pages, accounts, api, imports, tdata_routes, diagnostics, profiles, export, events, folders, messages, settings_routes, converter_routes):
+    for module in (session, pages, accounts, api, imports, tdata_routes, diagnostics, profiles, export, events, folders, messages, settings_routes, converter_routes, devices):
         app.include_router(module.router)
     app.include_router(tdata_routes.preview_router)
     return app
@@ -433,7 +451,7 @@ def _no_rights(request: Request, cap: str | None) -> Response:
     """403 для действия, на которое у гостя нет права."""
     message = "У вас нету прав на это действие"
     if cap == policy.ADMIN:
-        detail = "Этот раздел доступен только с устройства, где запущена панель."
+        detail = "Этот раздел доступен только администратору устройства панели."
     elif cap:
         detail = f"Администратор не выдал доступ: {policy.CAP_TITLES.get(cap, cap).lower()}."
     else:
@@ -456,6 +474,105 @@ def _forbidden(request: Request) -> Response:
     if request.method == "GET" and wants_html and not path.startswith("/api/"):
         return HTMLResponse(FORBIDDEN_PAGE, status_code=403)
     return JSONResponse({"error": "forbidden", "reason": "external_access_disabled"}, status_code=403)
+
+
+BLOCKED_PAGE = """<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light"><meta name="robots" content="noindex">
+<title>Доступ закрыт · Holder Sfera</title>
+<script>(function(){try{var d=document.documentElement,t=localStorage.getItem('holder.theme');if(t&&t!=='system'){d.setAttribute('data-theme',t);if(t==='seed'){var v=JSON.parse(localStorage.getItem('holder.palette')||'{}');for(var k in v){d.style.setProperty(k,v[k]);}}}}catch(e){}})();</script>
+<style>
+:root{--bg:#000;--panel:#0d0d0e;--raise:#151516;--line:#232325;--text:#fff;--muted:#8b8b90;--accent:#fff;--on:#000;--err:#fb7185;--glass:#0a0a0acc}
+@media(prefers-color-scheme:light){:root{--bg:#fff;--panel:#fff;--raise:#f4f4f5;--line:#e6e8ea;--text:#0b0f14;--muted:#707579;--accent:#3390ec;--on:#fff;--err:#dc2626;--glass:#ffffffcc}}
+html[data-theme=dark],html[data-theme=amoled]{color-scheme:dark;--bg:#000;--panel:#0d0d0e;--raise:#151516;--line:#232325;--text:#fff;--muted:#8b8b90;--accent:#fff;--on:#000;--err:#fb7185;--glass:#0a0a0acc}
+html[data-theme=light]{color-scheme:light;--bg:#fff;--panel:#fff;--raise:#f4f4f5;--line:#e6e8ea;--text:#0b0f14;--muted:#707579;--accent:#3390ec;--on:#fff;--err:#dc2626;--glass:#ffffffcc}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));font:16px/1.55 "Onest",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+.pill{display:flex;align-items:center;gap:10px;padding:10px 18px;border:1px solid var(--line);border-radius:26px;background:var(--glass,var(--panel));font-weight:600;letter-spacing:-.02em}
+.pill::before{content:"";width:22px;height:22px;border-radius:50%;background:var(--err);opacity:.85}
+.box{width:min(440px,100%);padding:34px 26px 28px;text-align:center;background:var(--panel);border:1px solid var(--line);border-radius:22px}
+h1{margin:0 0 6px;font-size:clamp(30px,9vw,40px);line-height:1.1;font-weight:600;letter-spacing:-.03em}
+h2{margin:0 0 12px;font-size:19px;font-weight:600;color:var(--err)}
+p{margin:0 0 10px;color:var(--muted)}
+button{margin-top:10px;min-height:48px;padding:0 24px;border:0;border-radius:14px;background:var(--accent);color:var(--on);font:inherit;font-weight:600;cursor:pointer}
+button:active{transform:scale(.97)}
+small{color:var(--muted)}
+</style></head><body>
+<div class="pill">Holder Sfera</div>
+<main class="box"><h1>Доступ закрыт</h1><h2>Устройство заблокировано</h2>
+<p>Главный администратор закрыл этому устройству доступ к панели.</p>
+<p>Разблокировать его можно в разделе «Устройства».</p>
+<button type="button" onclick="location.reload()">Проверить снова</button></main>
+<small>Автоматических попыток нет. Страница обновится только по кнопке.</small>
+</body></html>"""
+
+
+def _blocked(request: Request) -> Response:
+    """Отказ заблокированному устройству: страница, JSON или закрытие потока.
+
+    Прямой запрос с машины панели не блокируется: это запасной вход для
+    разблокировки, даже если главный выбран на другом устройстве.
+    """
+    path = request.url.path
+    if path == "/events":
+        body = json.dumps({"event": "device.blocked", "timestamp": int(time.time()),
+                           "data": {"reason": "device_blocked"}})
+        return Response(
+            f"retry: 86400000\nevent: device.blocked\ndata: {body}\n\n",
+            media_type="text/event-stream", headers={"Cache-Control": "no-store"},
+        )
+    if path.startswith("/api/"):
+        return JSONResponse(
+            {"ok": False, "error": "Устройство заблокировано", "reason": "device_blocked"},
+            status_code=403,
+        )
+    wants_html = "text/html" in request.headers.get("accept", "")
+    response: Response
+    if request.method == "GET" and wants_html and not path.startswith("/api/"):
+        response = HTMLResponse(BLOCKED_PAGE, status_code=403)
+    else:
+        response = JSONResponse({"error": "blocked", "reason": "device_blocked"}, status_code=403)
+    for name in (security.COOKIE_SESSION, security.COOKIE_CSRF):
+        response.delete_cookie(name, httponly=True, samesite="strict")
+    return response
+
+
+def _identify(request: Request) -> None:
+    """Определить устройство по подписанной cookie до всех проверок."""
+    registry = request.app.state.deps.devices
+    request.state.device_id = None
+    if registry is None:
+        return
+    request.state.device_id = registry.identify(request.cookies.get(device_repo.COOKIE))
+
+
+def _device_cookie(request: Request, response: Response) -> Response:
+    """Выдать cookie новому устройству и отметить активность известного."""
+    registry = request.app.state.deps.devices
+    if registry is None:
+        return response
+    device_id = getattr(request.state, "device_id", None)
+    if device_id:
+        registry.record(
+            device_id,
+            ip=client_ip(request),
+            ua=request.headers.get("user-agent", ""),
+            path=request.url.path,
+        )
+        return response
+    device_id, value = registry.new_cookie()
+    request.state.device_id = device_id
+    registry.record(
+        device_id,
+        ip=client_ip(request),
+        ua=request.headers.get("user-agent", ""),
+        path=request.url.path,
+        force=True,
+    )
+    response.set_cookie(
+        device_repo.COOKIE, value, max_age=365 * 24 * 3600, **cookie_flags(request)
+    )
+    return response
 
 
 def _harden(request: Request, response: Response) -> Response:
@@ -485,7 +602,8 @@ async def _guard(request: Request, call_next) -> Response:
         )
     maintenance.enter()
     try:
-        return _harden(request, await _checked(request, call_next))
+        _identify(request)
+        return _harden(request, _device_cookie(request, await _checked(request, call_next)))
     finally:
         await maintenance.leave()
 
@@ -500,6 +618,9 @@ async def _checked(request: Request, call_next) -> Response:
 
     if is_external(request) and not opened:
         return _forbidden(request)
+    device = device_of(request)
+    if device is not None and device.blocked and is_external(request):
+        return _blocked(request)
     host = host_of(request)
     if not (settings.host_allowed(host) or (opened and not settings.allowed_hosts)):
         return PlainTextResponse("forbidden host", status_code=403)
@@ -514,6 +635,10 @@ async def _checked(request: Request, call_next) -> Response:
         if request.url.path.startswith("/api/") or request.url.path == "/events":
             return JSONResponse({"error": "unauthorized"}, status_code=401)
         return RedirectResponse("/login", status_code=303)
+
+    registry = deps.devices
+    if registry is not None and not registry.elected and request.state.device_id and _is_document(request):
+        registry.elect(request.state.device_id)
 
     if is_admin(request):
         return await call_next(request)

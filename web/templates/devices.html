@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Устройства · Holder Sfera{% endblock %}
+{% block content %}
+{% set active = snapshot.devices | rejectattr('blocked') | list %}
+{% set blocked = snapshot.devices | selectattr('blocked') | list %}
+
+{% macro row(d) %}
+<article class="dev-row{{ ' on' if d.online else '' }}{{ ' blocked' if d.blocked else '' }}{{ ' self' if d.current else '' }}"
+         data-dev-id="{{ d.id }}" data-role="{{ d.role }}">
+  <span class="dev-dot" aria-hidden="true"></span>
+  <div class="dev-body">
+    <p class="dev-title"><b>{{ d.title }}</b>{% if d.current %}<span class="dev-self">это устройство</span>{% endif %}</p>
+    <p class="dev-meta">
+      <span data-dev-seen>{{ d.seen_text }}</span>
+      {% if d.page and d.page != '—' %} · {{ d.page }}{% endif %}
+      {% if d.meta_line %} · {{ d.meta_line }}{% endif %}
+    </p>
+  </div>
+  <span class="role-chip {{ d.role }}">{{ d.role_title }}</span>
+  <span class="dev-ip">{{ d.ip or 'адрес неизвестен' }}</span>
+  <div class="dev-actions">
+    {% if d.blocked %}
+    <button type="button" class="mini" data-dev-act="unblock">Разблокировать</button>
+    {% if not d.current and not d.owner %}
+    <button type="button" class="mini link danger" data-dev-act="remove">Удалить</button>
+    {% endif %}
+    {% else %}
+      {% if d.role == 'guest' %}
+      <button type="button" class="mini" data-dev-act="admin">Сделать админом</button>
+      {% elif d.role == 'admin' %}
+      <button type="button" class="mini" data-dev-act="guest">Сделать гостем</button>
+      {% endif %}
+      {% if not d.owner %}
+      <button type="button" class="mini secondary" data-dev-act="owner">Главным</button>
+      {% endif %}
+      <button type="button" class="mini secondary" data-dev-act="notice">Уведомление</button>
+      <button type="button" class="mini danger" data-dev-act="block">Заблокировать</button>
+      {% if not d.current and not d.owner %}
+      <button type="button" class="mini link danger" data-dev-act="remove">Удалить</button>
+      {% endif %}
+    {% endif %}
+  </div>
+</article>
+{% endmacro %}
+
+<section class="devices" data-devices data-csrf="{{ csrf }}">
+  <header class="dev-head">
+    <div>
+      <p class="eyebrow">Доступ</p>
+      <h1>Устройства</h1>
+      <p class="muted small">Всё, что сейчас подключено к панели. Главный выбирается первым входом
+        после запуска панели, роль можно передать.</p>
+    </div>
+    <span class="dev-count" data-dev-count><span class="dev-dot" aria-hidden="true"></span>{{ devices_online }} подключено</span>
+  </header>
+
+  <div class="dev-list" data-dev-list>
+    {% for d in active %}{{ row(d) }}{% endfor %}
+    {% if not active %}<p class="muted small dev-empty">Пока никто не подключался.</p>{% endif %}
+  </div>
+
+  <details class="dev-blocked-box" data-dev-blocked-box {% if blocked %}open{% endif %}>
+    <summary>Заблокированные <span class="dev-blocked-count" data-dev-blocked-count>{{ blocked | length }}</span></summary>
+    <div class="dev-list" data-dev-blocked>
+      {% for d in blocked %}{{ row(d) }}{% endfor %}
+      {% if not blocked %}<p class="muted small dev-empty">Ничего не заблокировано.</p>{% endif %}
+    </div>
+  </details>
+</section>
+
+<template id="dev-notice-tpl">
+  <h3>Уведомление на устройство</h3>
+  <form class="stack" data-dev-notice>
+    <label>Текст
+      <textarea name="text" rows="3" maxlength="200" required
+                placeholder="Например: панель перезапускается, подождите минуту"></textarea>
+    </label>
+    <p class="muted small">Выскочит сверху на 3 секунды. Если вкладка закрыта — придёт при следующем
+      подключении, но не позже 10 минут.</p>
+    <p class="error" data-dev-err role="alert" hidden></p>
+    <div class="actions">
+      <button type="submit">Отправить</button>
+      <button type="button" class="link" data-modal-close>Отмена</button>
+    </div>
+  </form>
+</template>
+
+<template id="dev-confirm-tpl">
+  <h3 data-dev-title>Подтвердите действие</h3>
+  <p class="muted" data-dev-text></p>
+  <p class="error" data-dev-err role="alert" hidden></p>
+  <div class="actions">
+    <button type="button" data-dev-ok>Продолжить</button>
+    <button type="button" class="link" data-modal-close>Отмена</button>
+  </div>
+</template>
+
+{% endblock %}

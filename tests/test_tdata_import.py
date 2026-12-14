@@ -331,6 +331,61 @@ def test_journal_has_no_secrets(db, vault, tmp_path):
     assert session[:32] not in text
 
 
+def test_converter_with_limits_flag_receives_limits(db, vault, tmp_path):
+    importer, _, settings = importer_for(db, vault, tmp_path)
+    seen = {}
+
+    def converter(archive, workdir, passcode, limits):
+        seen["limits"] = limits
+        return make_string_session()
+
+    converter.accepts_limits = True
+    service = TdataImportService(db, importer, settings, converter=converter)
+    work = tmp_path / "uploads" / "job-limits"
+    work.mkdir(parents=True)
+    (work / "archive.zip").write_bytes(b"x")
+
+    data = run(run_start(service, work / "archive.zip", work))
+
+    assert data["status"] == "completed"
+    assert seen["limits"] is not None
+
+
+real_python = os.environ.get("HOLDER_TEST_OPENTELE2_PYTHON")
+
+
+@pytest.mark.skipif(
+    not real_python, reason="нужен установленный OpenTele2 (HOLDER_TEST_OPENTELE2_PYTHON)"
+)
+def test_opentele2_engine_import_end_to_end(db, vault, tmp_path):
+    """Настоящий OpenTele2: собрать tdata движком и импортировать его через сервис."""
+    from core.converters import opentele2_adapter
+
+    importer, _, settings = importer_for(db, vault, tmp_path)
+    session = make_string_session()
+    python = Path(real_python)
+    source = tmp_path / "opentele2-src"
+    asyncio.run(
+        opentele2_adapter.write_tdata(
+            python, [{"session": session, "user_id": 42424242}], source
+        )
+    )
+    archive = zip_dir(source, tmp_path / "opentele2.zip", prefix="tdata/")
+    service = TdataImportService(db, importer, settings)
+    work = tmp_path / "uploads" / "job-opentele2"
+    work.mkdir(parents=True)
+
+    data = run(
+        run_start(
+            service, archive, work,
+            converter=opentele2_adapter.import_converter(python),
+        )
+    )
+
+    assert data["status"] == "completed", data
+    assert data["total"] == 1
+
+
 def test_service_reports_conversion_error(db, vault, tmp_path):
     importer, _, settings = importer_for(db, vault, tmp_path)
 
@@ -516,6 +571,22 @@ def test_api_requires_login_and_csrf(db, vault, tmp_path):
     client = TestClient(app, base_url="http://127.0.0.1:8081", follow_redirects=False)
     login(client)
     assert post_archive(client, token=False).status_code == 403
+
+
+def test_api_rejects_uninstalled_engine(api, tmp_path, monkeypatch):
+    import web.routes.tdata as tdata_routes
+    from core.converters.manager import ConverterManager
+
+    clean = ConverterManager(tmp_path / "clean-runtime")
+    monkeypatch.setattr(tdata_routes, "manager_for", lambda request: clean)
+    response = api.post(
+        "/api/accounts/import/tdata",
+        files={"file": ("tdata.zip", b"PK", "application/zip")},
+        data={"engine": "opentele2"},
+        headers={"X-CSRF-Token": csrf(api)},
+    )
+    assert response.status_code == 409
+    assert response.json()["error_code"] == "IMPORT_ENGINE_UNAVAILABLE"
 
 
 def test_api_validation(api):

@@ -244,6 +244,15 @@
       </select>
     </label>
 
+    <label class="export-mode-field" data-tdata-mode hidden>
+      <span>Движок сборки TData</span>
+      <select name="engine">
+        <option value="native">Встроенный движок Holder</option>
+        <option value="opentele2" id="export-tdata-engine-opentele2" disabled>OpenTele2 (формат Telegram Desktop)</option>
+      </select>
+      <small class="muted">OpenTele2 собирает настоящий tdata Telegram Desktop; встроенный движок — резервную копию Holder.</small>
+    </label>
+
     <div class="export-notice">
       <span class="export-notice-icon" aria-hidden="true">i</span>
       <p><strong>Обратите внимание</strong>Архив хранится ограниченное время и доступен только из локальной панели. TData Holder Native предназначен для резервного копирования, а не для прямой подмены Telegram Desktop. TGConvertor переносит данные авторизации, но не кэш чатов и не все метаданные исходной сессии (например, bot flag/API ID).</p>

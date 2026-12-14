@@ -18,6 +18,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from core.config import LOOPBACK
+from core import devices as device_repo
 from core import integrity as integrity_repo
 from core.integrity import IntegrityState
 from core.sessions import SessionsService
@@ -99,6 +100,7 @@ class Renderer:
         admin = is_admin(request)
         grants = policy.load(self._db.conn) if self._db is not None else dict(policy.DEFAULT)
         context.setdefault("viewer_admin", admin)
+        context.setdefault("viewer_owner", is_owner(request))
         context.setdefault("guest_policy", grants)
         context.setdefault("guest_readonly", policy.readonly(grants))
         if self._db is not None:
@@ -173,7 +175,11 @@ class Maintenance:
 
 @dataclass(frozen=True)
 class AppDeps:
-    """Всё, что нужно маршрутам: настройки, база, ключи, авторизация, шаблоны."""
+    """Всё, что нужно маршрутам: настройки, база, ключи, авторизация, шаблоны.
+
+    `devices` — реестр устройств панели: идентичность, роли, блокировки и
+    присутствие. Без него панель работает как раньше, по loopback-правилу.
+    """
 
     settings: Settings
     db: Database
@@ -199,6 +205,7 @@ class AppDeps:
     maintenance: Maintenance = field(default_factory=Maintenance)
     problems: ProblemsService | None = None
     housekeeping: DatabaseMaintenance | None = None
+    devices: "device_repo.Registry | None" = None
 
     @property
     def integrity_ok(self) -> bool:
@@ -260,9 +267,59 @@ def is_external(request: Request) -> bool:
     return peer_of(request) not in LOCAL_PEERS
 
 
+_MISSING = object()
+
+
 def is_admin(request: Request) -> bool:
-    """Админ устройства: прямое подключение с loopback, не через туннель."""
-    return not is_external(request)
+    """Админ устройства: главный, назначенный админ или прямой loopback-запрос."""
+    registry = request.app.state.deps.devices
+    if registry is None:
+        return not is_external(request)
+    if not is_external(request):
+        return True
+    device_id = getattr(request.state, "device_id", None)
+    if not device_id:
+        return False
+    device = device_of(request)
+    if device is None or device.blocked:
+        return False
+    if device_repo.owner_id(registry.conn) == device_id:
+        return True
+    return device.role == device_repo.ROLE_ADMIN
+
+
+def device_of(request: Request) -> "device_repo.Device | None":
+    """Устройство текущего запроса; строка читается один раз на запрос."""
+    registry = request.app.state.deps.devices
+    if registry is None:
+        return None
+    cached = getattr(request.state, "device_row", _MISSING)
+    if cached is not _MISSING:
+        return cached
+    row = registry.device(getattr(request.state, "device_id", None))
+    request.state.device_row = row
+    return row
+
+
+def role_of(request: Request) -> str:
+    """Роль текущего устройства: `owner`, `admin`, `guest` или `blocked`."""
+    registry = request.app.state.deps.devices
+    if registry is None:
+        return device_repo.ROLE_GUEST if is_external(request) else device_repo.ROLE_ADMIN
+    device_id = getattr(request.state, "device_id", None)
+    if not device_id:
+        return device_repo.ROLE_GUEST if is_external(request) else device_repo.ROLE_ADMIN
+    return registry.get_role(device_id, loopback=not is_external(request))
+
+
+def is_owner(request: Request) -> bool:
+    """Главный администратор — ровно одно устройство.
+
+    Loopback-запрос главным не считается: машина панели остаётся админом, но
+    после передачи роли теряет страницу «Устройства» так же, как любое другое
+    устройство. Главный выбирается первым входом после старта или передачей.
+    """
+    return role_of(request) == device_repo.ROLE_OWNER
 
 
 def client_ip(request: Request) -> str:

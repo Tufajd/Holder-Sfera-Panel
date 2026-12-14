@@ -1,10 +1,15 @@
-"""Telegram-бот для уведомлений и разовой привязки администратора.
+"""Telegram-бот: уведомления и пульт панели с телефона.
 
 Бот поднимается вместе с панелью, если сохранён токен. Первый раз
 администратор получает в настройках короткий код и отправляет боту
 `/start <код>`; id его профиля сохраняется, и дальше бот не спрашивает
 вход. Сообщения уходят только этому id. Токен шифруется ключом хранилища,
 наружу и в журнал не попадает.
+
+Кроме уведомлений бот показывает состояние панели и управляет доступом
+устройств: список, блокировка, роли, передача главного, уведомление на
+экран. Действия идут через тот же реестр устройств, что и страница
+«Устройства», поэтому браузер и бот видят одно состояние.
 """
 
 from __future__ import annotations
@@ -22,6 +27,8 @@ from urllib.parse import urlsplit
 import httpx
 
 from core import accounts as repo
+from core import alerts_view
+from core import devices as device_repo
 from core import runtime_settings
 from core.config import Settings
 from core.crypto import Vault
@@ -76,6 +83,26 @@ OPERATION_BY_EVENT = {
     "maintenance_failed": "Обслуживание БД",
     "tdata_import": "Импорт TData",
 }
+EVENT_LABELS = {
+    "job_failed": "Задача",
+    "sync_failed": "Синхронизация",
+    "sync_crashed": "Синхронизация",
+    "account_quarantined": "Карантин",
+    "account_banned": "Бан",
+    "session_revoked": "Сессия завершена",
+    "tdata_import": "Импорт TData",
+    "integrity_mismatch": "Целостность базы",
+    "panel_login_failed": "Вход в панель",
+    "panel_device_blocked": "Блокировка устройства",
+    "panel_device_unblocked": "Разблокировка устройства",
+    "panel_device_role": "Роль устройства",
+    "panel_device_owner": "Передача главного",
+    "panel_device_notice": "Уведомление устройству",
+    "panel_device_removed": "Устройство удалено",
+    "maintenance_failed": "Обслуживание базы",
+    "panel_export_failed": "Экспорт панели",
+    "panel_import_failed": "Импорт панели",
+}
 
 
 class AlertsService:
@@ -104,6 +131,13 @@ class AlertsService:
         self._client: Any = None
         self._stop = False
         self._wake = asyncio.Event()
+        self._devices: Any = None
+        self._started_at = 0.0
+
+    def attach_devices(self, registry: Any, *, started_at: float | None = None) -> None:
+        """Подключить реестр устройств: бот читает и меняет тот же список."""
+        self._devices = registry
+        self._started_at = float(started_at or time.time())
 
     def status(self) -> dict[str, Any]:
         """Публичное состояние для страницы настроек."""
@@ -318,6 +352,7 @@ class AlertsService:
         )
         self._client = client
         client.add_event_handler(self._on_message, events.NewMessage(incoming=True))
+        client.add_event_handler(self._on_callback, events.CallbackQuery())
         await client.start(bot_token=self._token)  # type: ignore[misc]
         me = await client.get_me()
         username = getattr(me, "username", "") or ""
@@ -342,7 +377,7 @@ class AlertsService:
                 )():
                     try:
                         await self._client.send_message(
-                            int(self._admin_id), text, link_preview=False
+                            int(self._admin_id), text, link_preview=False, parse_mode="html"
                         )
                     except FloodWait:
                         self._set_error("Telegram временно ограничил уведомления")
@@ -360,6 +395,7 @@ class AlertsService:
 
     async def _send_external(self, text: str) -> list[str]:
         """Разослать текст в webhook/ntfy/Gotify; вернуть имена сбойных каналов."""
+        text = alerts_view.to_plain(text)
         failures: list[str] = []
         async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
             tasks = []
@@ -412,12 +448,14 @@ class AlertsService:
         if get_setting(self._db.conn, DIGEST_DAY_KEY) == today:
             return
         set_setting(self._db.conn, DIGEST_DAY_KEY, today)
-        text = "Сводка Holder Sfera за сутки. " + self._status_text()
+        text = "<b>Сводка Holder Sfera за сутки</b>\n\n" + self._status_html()
         if self._admin_id and self._client is not None and getattr(
             self._client, "is_connected", lambda: False
         )():
             try:
-                await self._client.send_message(int(self._admin_id), text, link_preview=False)
+                await self._client.send_message(
+                    int(self._admin_id), text, link_preview=False, parse_mode="html"
+                )
             except Exception as exc:  # noqa: BLE001
                 self._set_error(f"Дайджест не отправлен: {type(exc).__name__}")
         if self._external_configured():
@@ -447,7 +485,7 @@ class AlertsService:
         rest = len(lines) - len(shown)
         if rest > 0:
             shown.append(f"… и ещё {rest}")
-        text = "\n".join(shown)
+        text = "\n\n".join(shown)
         return text[:MESSAGE_LIMIT]
 
     def _format(self, row: Any) -> str | None:
@@ -456,37 +494,43 @@ class AlertsService:
         if level not in ("warn", "error", "info"):
             return None
         meta = _meta(row["meta"])
-        account = self._account_label(row["account_id"])
+        account = alerts_view.esc(self._account_label(row["account_id"]))
         error_text = self._error_alert(row, meta, event, level)
         if error_text is not None:
             return error_text
         if event in ERROR_EVENTS:
             return None
         if event == "account_quarantined":
-            reason = meta.get("reason") or "PEER_FLOOD"
-            return f"Карантин: {account}. Причина: {reason}. Пауза {meta.get('hours', 24)} ч."
+            reason = alerts_view.esc(meta.get("reason") or "PEER_FLOOD")
+            return _card(f"🟠 <b>Карантин</b> · {account}",
+                         f"{reason} · пауза {alerts_view.esc(meta.get('hours', 24))} ч")
         if event == "job_failed":
-            kind = meta.get("kind") or "задача"
-            error = meta.get("error") or "неизвестная ошибка"
+            kind = alerts_view.esc(meta.get("kind") or "задача")
+            error = alerts_view.esc(meta.get("error") or "неизвестная ошибка")
             prefix = "Бан" if "заблокирован" in str(error).lower() else "Сбой"
-            return f"{prefix} ({kind}): {account}. {error}"
+            return _card(f"🔴 <b>{prefix}</b> · {account}", f"{kind} — {error}")
         if event == "sync_failed":
-            return f"Синхронизация не удалась: {meta.get('error', 'подробности в журнале')}"
+            return _card("🔁 <b>Синхронизация не удалась</b>",
+                         alerts_view.esc(meta.get("error", "подробности в журнале")))
         if event == "sync_crashed":
-            return "Синхронизация аварийно остановилась: подробности в журнале."
+            return _card("🔁 <b>Синхронизация остановилась</b>", "подробности в журнале")
         if event == "session_revoked":
-            return f"Завершена сессия у {account}: {meta.get('app') or 'клиент'}."
+            return _card(f"🚪 <b>Сессия завершена</b> · {account}",
+                         alerts_view.esc(meta.get("app") or "клиент"))
         if event == "tdata_import" and level in ("warn", "error"):
-            code = meta.get("error_code") or "ошибка импорта"
-            return f"Импорт TData: {code}. {meta.get('detail') or ''}".strip()
+            code = alerts_view.esc(meta.get("error_code") or "ошибка импорта")
+            detail = alerts_view.esc(meta.get("detail") or "")
+            return _card(f"📥 <b>Импорт TData</b> · {code}", detail)
         if event == "integrity_mismatch":
-            return "Внимание: файл базы изменялся вне панели."
+            return _card("🧨 <b>База изменялась вне панели</b>",
+                         "Проверьте журнал: изменения шли мимо панели.")
         if event == "panel_login_failed":
-            return f"Неудачная попытка входа в панель: {meta.get('ip', 'неизвестный адрес')}."
+            return _card("🔑 <b>Вход в панель не удался</b>",
+                         alerts_view.esc(meta.get("ip", "неизвестный адрес")))
         return None
 
     def _error_alert(self, row: Any, meta: dict[str, Any], event: str, level: str) -> str | None:
-        """Единый шаблон ошибки: что упало, раздел, привязка, локальное время."""
+        """Единый шаблон ошибки: заголовок, место, привязка и время."""
         if event.startswith("alerts_") or event in SKIP_EVENTS:
             return None
         if level not in ("warn", "error"):
@@ -503,18 +547,18 @@ class AlertsService:
             return None
         operation = OPERATION_BY_EVENT.get(event) or str(meta.get("operation") or event)
         code = meta.get("error_code")
-        what = f"{operation} — {code}" if code else operation
         section = meta.get("section") or SECTION_BY_EVENT.get(event) or "Система"
         subject = meta.get("subject_label")
         if not subject:
             subject = "без привязки" if row["account_id"] is None else self._account_label(row["account_id"])
         stamp = row["ts"] if "ts" in row.keys() else ""
-        return (
-            "🔴 Ошибка\n\n"
-            f"Что упало: {what}\n"
-            f"Раздел: {section}\n"
-            f"К чему привязано: {subject}\n"
-            f"Время: {_local_time(stamp)}"
+        head = f"🔴 <b>Ошибка · {alerts_view.esc(operation)}</b>"
+        if code:
+            head += f" — <code>{alerts_view.esc(code)}</code>"
+        return _card(
+            head,
+            f"{alerts_view.esc(section)} · {alerts_view.esc(subject)}",
+            alerts_view.esc(_stamp(stamp)),
         )
 
     async def _on_message(self, event: Any) -> None:
@@ -534,7 +578,11 @@ class AlertsService:
                     self._last_log_id = self._max_log_id()
                     set_setting(self._db.conn, ADMIN_KEY, sender)
                     self._set_error("")
-                    await self._reply(event, "Готово. Теперь уведомления панели приходят сюда.")
+                    await self._reply(
+                        event,
+                        "<b>Готово.</b> Теперь панель под рукой.\n\n" + alerts_view.help_card(),
+                        self._buttons([[("Статус", "st"), ("Устройства", "dv")]]),
+                    )
                     return
                 await self._reply(
                     event,
@@ -545,29 +593,406 @@ class AlertsService:
             if command == "/start":
                 await self._reply(event, "Это личный бот панели.")
             return
-        if command == "/status":
-            await self._reply(event, self._status_text())
+        await self._dispatch(event, command, arg)
+
+    async def _dispatch(self, event: Any, command: str, arg: str) -> None:
+        """Команды пульта: статус, устройства, доступ."""
+        if command in ("/start", "/help", "/menu"):
+            state = "включены" if self._enabled else "выключены в настройках панели"
+            await self._reply(
+                event,
+                f"<b>Уведомления</b> {state}\n\n" + alerts_view.help_card(),
+                self._buttons([[("Статус", "st"), ("Устройства", "dv")]]),
+            )
+        elif command in ("/status", "/s"):
+            await self._reply(event, self._status_html(), self._status_buttons())
+        elif command in ("/devices", "/d"):
+            await self._reply(event, self._devices_html(), self._devices_buttons())
+        elif command == "/device":
+            device = self._pick(arg)
+            if device is None:
+                await self._reply(event, self._no_device(), self._devices_buttons())
+                return
+            await self._reply(event, self._card_html(device), self._card_buttons(device))
+        elif command == "/block":
+            device = self._pick(arg)
+            if device is None:
+                await self._reply(event, self._no_device(), self._devices_buttons())
+                return
+            index = self._index_of(device)
+            problem = self._block_reason(device)
+            if problem:
+                await self._reply(event, f"<b>Нельзя</b>\n{alerts_view.esc(problem)}")
+                return
+            await self._reply(
+                event, alerts_view.confirm_block(device, index),
+                self._buttons([[("Да, заблокировать", f"db!:{device.id[:8]}"),
+                                ("Отмена", f"dc:{device.id[:8]}")]]),
+            )
+        elif command == "/unblock":
+            device = self._pick(arg)
+            if device is None:
+                await self._reply(event, self._no_device(), self._devices_buttons())
+                return
+            note = self._set_blocked(device, False)
+            await self._reply(event, self._card_html(device, note), self._card_buttons(device))
+        elif command == "/admin":
+            device = self._pick(arg)
+            if device is None:
+                await self._reply(event, self._no_device(), self._devices_buttons())
+                return
+            index = self._index_of(device)
+            await self._reply(
+                event, alerts_view.confirm_admin(device, index),
+                self._buttons([[("Да, админом", f"da!:{device.id[:8]}"),
+                                ("Отмена", f"dc:{device.id[:8]}")]]),
+            )
+        elif command == "/guest":
+            device = self._pick(arg)
+            if device is None:
+                await self._reply(event, self._no_device(), self._devices_buttons())
+                return
+            note = self._set_role(device, device_repo.ROLE_GUEST)
+            await self._reply(event, self._card_html(device, note), self._card_buttons(device))
+        elif command == "/owner":
+            device = self._pick(arg)
+            if device is None:
+                await self._reply(event, self._no_device(), self._devices_buttons())
+                return
+            owner = device_repo.owner_id(self._db.conn)
+            current = device_repo.label(device_repo.get(self._db.conn, owner)) if owner else ""
+            index = self._index_of(device)
+            await self._reply(
+                event, alerts_view.confirm_owner(device, index, current=current or None),
+                self._buttons([[("Да, передать", f"do!:{device.id[:8]}"),
+                                ("Отмена", f"dc:{device.id[:8]}")]]),
+            )
+        elif command == "/notice":
+            device = self._pick(arg)
+            text = arg.split(maxsplit=1)[1] if len(arg.split(maxsplit=1)) > 1 else ""
+            if device is None or not text:
+                await self._reply(event, "Формат: <code>/notice 2 текст уведомления</code>")
+                return
+            note = self._send_notice(device, text)
+            await self._reply(event, self._card_html(device, note), self._card_buttons(device))
         elif command == "/stop":
             self._enabled = False
             set_setting(self._db.conn, ENABLED_KEY, "0")
             await self._reply(event, "Уведомления выключены. Включить можно в настройках панели.")
-        elif command == "/start":
-            state = "включены" if self._enabled else "выключены в настройках панели"
-            await self._reply(event, f"Бот уже привязан. Уведомления {state}.")
+        else:
+            await self._reply(
+                event, "Не знаю такую команду.\n\n" + alerts_view.help_card(),
+                self._buttons([[("Статус", "st"), ("Устройства", "dv")]]),
+            )
 
-    async def _reply(self, event: Any, text: str) -> None:
+    async def _on_callback(self, event: Any) -> None:
+        """Нажатия на кнопки: те же действия, без набора команд."""
+        sender = str(getattr(event, "sender_id", "") or "")
+        if not self._admin_id or sender != self._admin_id:
+            await self._answer(event, "Доступ только у привязанного администратора")
+            return
+        raw = getattr(event, "data", b"")
+        data = raw.decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray)) else str(raw or "")
+
+        note = ""
+        if data in ("st", "status"):
+            html, buttons = self._status_html(), self._status_buttons()
+        elif data in ("dv", "devices"):
+            html, buttons = self._devices_html(), self._devices_buttons()
+        else:
+            action, _, prefix = data.partition(":")
+            device = self._find(prefix)
+            if device is None:
+                await self._answer(event, "Устройство не найдено")
+                await self._edit(event, self._devices_html(), self._devices_buttons())
+                return
+            index = self._index_of(device)
+            if action == "dc":
+                html, buttons = self._card_html(device), self._card_buttons(device)
+            elif action == "db":
+                html = alerts_view.confirm_block(device, index)
+                buttons = self._buttons([[("Да, заблокировать", f"db!:{prefix}"),
+                                          ("Отмена", f"dc:{prefix}")]])
+            elif action == "db!":
+                note = self._set_blocked(device, True) or "Заблокировано"
+                html, buttons = self._card_html(device, note), self._card_buttons(device)
+            elif action == "du":
+                note = self._set_blocked(device, False) or "Разблокировано"
+                html, buttons = self._card_html(device, note), self._card_buttons(device)
+            elif action == "da":
+                html = alerts_view.confirm_admin(device, index)
+                buttons = self._buttons([[("Да, админом", f"da!:{prefix}"),
+                                          ("Отмена", f"dc:{prefix}")]])
+            elif action == "da!":
+                note = self._set_role(device, device_repo.ROLE_ADMIN) or "Права: админ"
+                html, buttons = self._card_html(device, note), self._card_buttons(device)
+            elif action == "dg":
+                note = self._set_role(device, device_repo.ROLE_GUEST) or "Права: гость"
+                html, buttons = self._card_html(device, note), self._card_buttons(device)
+            elif action == "do":
+                owner = device_repo.owner_id(self._db.conn)
+                current = device_repo.label(device_repo.get(self._db.conn, owner)) if owner else ""
+                html = alerts_view.confirm_owner(device, index, current=current or None)
+                buttons = self._buttons([[("Да, передать", f"do!:{prefix}"),
+                                          ("Отмена", f"dc:{prefix}")]])
+            elif action == "do!":
+                note = self._transfer_owner(device)
+                html, buttons = self._card_html(device, note), self._card_buttons(device)
+            else:
+                html, buttons = self._devices_html(), self._devices_buttons()
+        await self._answer(event, note or "Готово")
+        await self._edit(event, html, buttons)
+
+    async def _reply(self, event: Any, text: str, buttons: Any = None) -> None:
+        kwargs: dict[str, Any] = {"parse_mode": "html", "link_preview": False}
+        if buttons:
+            kwargs["buttons"] = buttons
         try:
-            await event.reply(text)
+            await event.reply(text, **kwargs)
+        except TypeError:
+            # Двойник события в тестах принимает только текст.
+            with suppress(TypeError):
+                await event.reply(text)
         except Exception:  # noqa: BLE001, S110 — ответ не должен ломать приём
             pass
 
-    def _status_text(self) -> str:
-        stats = repo.stats(self._db.conn)
-        enabled = "включены" if self._enabled else "выключены"
-        return (
-            f"Аккаунты: {stats['ready']} из {stats['total']} готовы, "
-            f"ограничены: {stats['limited']}. Уведомления {enabled}."
+    async def _edit(self, event: Any, text: str, buttons: Any = None) -> None:
+        kwargs: dict[str, Any] = {"parse_mode": "html", "link_preview": False}
+        if buttons:
+            kwargs["buttons"] = buttons
+        try:
+            await event.edit(text, **kwargs)
+        except TypeError:
+            with suppress(TypeError):
+                await event.edit(text)
+        except Exception:  # noqa: BLE001, S110 — сообщение могло устареть
+            pass
+
+    async def _answer(self, event: Any, text: str) -> None:
+        with suppress(Exception):
+            await event.answer(text[:190])
+
+    @staticmethod
+    def _buttons(rows: list[list[tuple[str, str]]]) -> Any:
+        """Инлайн-кнопки Telethon; без Telethon (тесты) — None."""
+        if not rows:
+            return None
+        try:
+            from telethon import Button
+        except Exception:  # noqa: BLE001 — тесты форматирования идут без Telethon
+            return None
+        return [[Button.inline(label, data.encode("utf-8")) for label, data in row] for row in rows]
+
+    def _status_html(self) -> str:
+        return alerts_view.status_card(self._status_snapshot())
+
+    def _status_buttons(self) -> Any:
+        return self._buttons([[("Обновить", "st"), ("Устройства", "dv")]])
+
+    def _devices_html(self) -> str:
+        return alerts_view.devices_card(
+            self._rows(), online=self._online(),
+            owner=device_repo.owner_id(self._db.conn), now=time.time(),
         )
+
+    def _devices_buttons(self) -> Any:
+        rows: list[list[tuple[str, str]]] = []
+        chunk: list[tuple[str, str]] = []
+        for index, device in enumerate(self._rows()[:10], 1):
+            chunk.append((str(index), f"dc:{device.id[:8]}"))
+            if len(chunk) == 5:
+                rows.append(chunk)
+                chunk = []
+        if chunk:
+            rows.append(chunk)
+        rows.append([("Обновить", "dv"), ("Статус", "st")])
+        return self._buttons(rows)
+
+    def _card_html(self, device: Any, note: str = "") -> str:
+        index = self._index_of(device) or 1
+        fresh = device_repo.get(self._db.conn, device.id) or device
+        card = alerts_view.device_card(
+            fresh, index=index, owner=device_repo.owner_id(self._db.conn),
+            online=fresh.id in self._online(), now=time.time(),
+        )
+        if note:
+            return f"<b>{alerts_view.esc(note)}</b>\n\n{card}"
+        return card
+
+    def _card_buttons(self, device: Any) -> Any:
+        prefix = device.id[:8]
+        owner = device_repo.owner_id(self._db.conn)
+        rows: list[list[tuple[str, str]]] = []
+        if owner != device.id:
+            rows.append([(
+                ("Разблокировать", f"du:{prefix}") if device.blocked
+                else ("Заблокировать", f"db:{prefix}")
+            )])
+            role = ("Сделать гостем", f"dg:{prefix}") if device.role == device_repo.ROLE_ADMIN \
+                else ("Сделать админом", f"da:{prefix}")
+            rows.append([role, ("Сделать главным", f"do:{prefix}")])
+        rows.append([("← Список", "dv")])
+        return self._buttons(rows)
+
+    def _no_device(self) -> str:
+        return (
+            "<b>Устройство не найдено</b>\n"
+            "Номер берётся из последнего списка. Откройте /devices и повторите."
+        )
+
+    def _rows(self) -> list[Any]:
+        return device_repo.list_devices(self._db.conn) if self._devices else []
+
+    def _online(self) -> set[str]:
+        return self._devices.hub.online() if self._devices else set()
+
+    def _find(self, prefix: str) -> Any | None:
+        if not prefix:
+            return None
+        for device in self._rows():
+            if device.id.startswith(prefix):
+                return device
+        return None
+
+    def _index_of(self, device: Any) -> int:
+        for index, row in enumerate(self._rows(), 1):
+            if row.id == device.id:
+                return index
+        return 0
+
+    def _pick(self, arg: str) -> Any | None:
+        token = (arg or "").split()[0] if arg else ""
+        if not token.isdigit():
+            return None
+        index = int(token)
+        rows = self._rows()
+        if 1 <= index <= len(rows):
+            return rows[index - 1]
+        return None
+
+    def _block_reason(self, device: Any) -> str | None:
+        """Почему блокировку из бота выполнить нельзя."""
+        if self._devices is None:
+            return "Реестр устройств недоступен: панель запущена без него."
+        if device_repo.owner_id(self._db.conn) == device.id:
+            return "Главного нельзя заблокировать — сначала передайте роль другому устройству."
+        return None
+
+    def _set_blocked(self, device: Any, blocked: bool) -> str | None:
+        """Заблокировать или вернуть доступ; None — всё получилось."""
+        problem = self._block_reason(device) if blocked else None
+        if problem:
+            return problem
+        registry = self._devices
+        device_repo.set_blocked(registry.conn, device.id, blocked)
+        if blocked:
+            registry.hub.send(device.id, "device.blocked", {"reason": "device_blocked"})
+        registry.hub.broadcast()
+        log_event(
+            registry.conn, "warn" if blocked else "info",
+            "panel_device_blocked" if blocked else "panel_device_unblocked",
+            device=device.id, source="bot",
+        )
+        return None
+
+    def _set_role(self, device: Any, role: str) -> str | None:
+        """Сменить роль; главного понизить нельзя."""
+        if self._devices is None:
+            return "Реестр устройств недоступен: панель запущена без него."
+        if device_repo.owner_id(self._devices.conn) == device.id:
+            return "Это главное устройство — сначала передайте роль другому."
+        device_repo.set_role(self._devices.conn, device.id, role)
+        self._devices.hub.send(device.id, "device.role_changed", {"role": role})
+        self._devices.hub.broadcast()
+        log_event(self._devices.conn, "info", "panel_device_role",
+                  device=device.id, role=role, source="bot")
+        return None
+
+    def _transfer_owner(self, device: Any) -> str | None:
+        """Передать главного; прежний возвращается к своей роли."""
+        if self._devices is None:
+            return "Реестр устройств недоступен: панель запущена без него."
+        registry = self._devices
+        previous = device_repo.owner_id(registry.conn)
+        registry.transfer(device.id)
+        if previous and previous != device.id:
+            registry.hub.send(previous, "device.role_changed", {"role": registry.get_role(previous)})
+        registry.hub.send(device.id, "device.role_changed", {"role": device_repo.ROLE_OWNER})
+        log_event(registry.conn, "info", "panel_device_owner", device=device.id, source="bot")
+        return f"Главный · {device_repo.label(device)}"
+
+    def _send_notice(self, device: Any, text: str) -> str | None:
+        """Показать уведомление на устройстве; None — доставлено или в очереди."""
+        if self._devices is None:
+            return "Реестр устройств недоступен: панель запущена без него."
+        value = " ".join((text or "").split())
+        if not value:
+            return "Пустое уведомление."
+        if len(value) > device_repo.NOTICE_MAX:
+            return f"Не длиннее {device_repo.NOTICE_MAX} символов."
+        registry = self._devices
+        notice_id = device_repo.queue_notice(registry.conn, device.id, value)
+        live = registry.hub.send(
+            device.id, "device.notice",
+            {"id": notice_id, "text": value[: device_repo.NOTICE_MAX], "timeout": 3000},
+        )
+        if live:
+            device_repo.mark_delivered(registry.conn, notice_id)
+        log_event(registry.conn, "info", "panel_device_notice",
+                  device=device.id, live=bool(live), source="bot")
+        return None
+
+    def _status_snapshot(self) -> dict[str, Any]:
+        """Всё, что нужно для карточки статуса, одним снимком."""
+        stats = repo.stats(self._db.conn)
+        jobs = {"queued": 0, "running": 0, "failed": 0, "done": 0}
+        for row in self._db.conn.execute("SELECT status, COUNT(*) AS n FROM jobs GROUP BY status"):
+            jobs[str(row["status"])] = int(row["n"])
+        rows = self._rows()
+        online = self._online()
+        owner = device_repo.owner_id(self._db.conn)
+        owner_label = ""
+        if owner:
+            device = device_repo.get(self._db.conn, owner)
+            owner_label = device_repo.label(device) if device else owner[:8]
+        return {
+            "address": self._settings.base_url,
+            "uptime": alerts_view.duration(time.time() - self._started_at) if self._started_at else "",
+            "accounts": stats,
+            "jobs": jobs,
+            "devices": {
+                "total": len(rows),
+                "online": sum(1 for device in rows if device.id in online),
+                "blocked": sum(1 for device in rows if device.blocked),
+            },
+            "owner": owner_label,
+            "alerts": {"enabled": self._enabled, "running": self._running(),
+                       "error": self._last_error},
+            "last_event": self._last_event(),
+        }
+
+    def _running(self) -> bool:
+        client = self._client
+        return bool(client is not None and getattr(client, "is_connected", lambda: False)())
+
+    def _last_event(self) -> dict[str, Any] | None:
+        row = self._db.conn.execute(
+            "SELECT ts, level, event, account_id, meta FROM logs ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        if row is None:
+            return None
+        meta = _meta(row["meta"])
+        label = EVENT_LABELS.get(str(row["event"]), str(row["event"]))
+        if row["level"] == "error":
+            label = f"ошибка · {label}"
+        elif row["level"] == "warn":
+            label = f"внимание · {label}"
+        detail = ""
+        if row["account_id"] is not None:
+            detail = self._account_label(row["account_id"])
+        if meta.get("error"):
+            detail = f"{detail} · {meta['error']}" if detail else str(meta["error"])
+        return {"ts": row["ts"], "label": label, "detail": detail[:160]}
 
     def _account_label(self, account_id: Any) -> str:
         if account_id is None:
@@ -682,6 +1107,17 @@ def _meta(raw: str | None) -> dict[str, Any]:
     except (TypeError, json.JSONDecodeError):
         return {}
     return value if isinstance(value, dict) else {}
+
+
+def _card(head: str, *lines: str) -> str:
+    """Одна карточка уведомления: заголовок и строки под ним."""
+    body = "\n".join(line for line in lines if line)
+    return f"{head}\n{body}" if body else head
+
+
+def _stamp(value: Any) -> str:
+    """Время события для карточки: только часы и минуты."""
+    return _local_time(value)[11:16]
 
 
 def _local_time(value: Any) -> str:

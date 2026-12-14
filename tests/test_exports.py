@@ -329,3 +329,53 @@ def test_tdata_contains_valid_settingss(tmp_path):
     plain = AES.decrypt_ige(encrypted[16:], aes_key, aes_iv)
     assert hashlib.sha1(plain, usedforsecurity=False).digest()[:16] == encrypted[:16]
     assert int.from_bytes(plain[:4], "little") == 4
+
+
+def test_tdata_export_with_opentele2_engine_packages_directory(db, vault, tmp_path, monkeypatch):
+    from core.converters import opentele2_adapter
+
+    account_id = _ready_account(db, vault, "+79990000105", 105)
+    settings = make_settings(tmp_path, root=tmp_path)
+    exporter = ExportService(db, vault, settings)
+    fake_python = tmp_path / "venv" / "python"
+    fake_python.parent.mkdir(parents=True)
+    fake_python.write_text("#!/bin/sh\n", encoding="utf-8")
+    calls = []
+
+    async def fake_write(python, accounts, output_dir, *, passcode="", timeout=180.0):
+        calls.append((Path(python), accounts, passcode))
+        target = Path(output_dir)
+        target.mkdir(parents=True)
+        (target / "key_datas").write_bytes(b"fake")
+        (target / "prefix").write_bytes(b"https://td.telegram.org/")
+        (target / "usertag").write_bytes(b"12345678")
+        (target / "settingss").write_bytes(b"fake")
+        return target
+
+    monkeypatch.setattr(opentele2_adapter, "write_tdata", fake_write)
+
+    async def scenario():
+        job_id = await exporter.start_tdata(
+            [account_id], passcode="secret-pass", engine="opentele2",
+            adapter_python=fake_python,
+        )
+        return await exporter.wait(job_id)
+
+    data = run(scenario())
+    assert data["status"] == "completed", data
+    assert calls and calls[0][2] == "secret-pass"
+    assert calls[0][1][0]["user_id"] == 105
+    path, name = exporter.download(data["job_id"])
+    assert name.startswith("holder-tdata-")
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+    assert {"tdata/key_datas", "tdata/prefix", "tdata/usertag", "tdata/settingss"} <= names
+    assert not list(settings.exports_dir.glob("opentele2-*"))
+
+
+def test_tdata_export_requires_installed_opentele2(db, vault, tmp_path):
+    account_id = _ready_account(db, vault, "+79990000106", 106)
+    exporter = ExportService(db, vault, make_settings(tmp_path, root=tmp_path))
+    with pytest.raises(Exception) as info:
+        run(exporter.start_tdata([account_id], engine="opentele2"))
+    assert getattr(info.value, "error_code", "") == "EXPORT_ENGINE_UNAVAILABLE"

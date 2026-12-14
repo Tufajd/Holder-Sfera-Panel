@@ -87,6 +87,12 @@ def cap_for(path: str, method: str) -> str | None:
     method = method.upper()
     path = path.rstrip("/") or "/"
 
+    # Мета браузера нужна от любого устройства, даже гостя.
+    if path == "/api/devices/hello":
+        return None
+    if path == "/devices" or path.startswith("/api/devices"):
+        return ADMIN
+
     if method in SAFE_METHODS:
         if path in {"/diagnostics", "/expert"} or path.startswith(("/api/diagnostics", "/api/converters")) or path == "/metrics":
             return ADMIN

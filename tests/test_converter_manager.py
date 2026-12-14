@@ -13,18 +13,59 @@ def test_catalog_marks_holder_native_as_holder_scoped(tmp_path: Path) -> None:
     assert native["update_action"] is False
 
 
-def test_external_adapters_are_not_selectable_before_integration(tmp_path: Path) -> None:
+def test_external_adapters_are_installable_but_not_selectable(tmp_path: Path) -> None:
     manager = ConverterManager(tmp_path)
     rows = manager.catalog()["converters"]
     external = [row for row in rows if row["id"] != "holder-native"]
     assert len(external) == 3
     assert all(row["can_select"] is False for row in external)
     statuses = {row["id"]: row["status"] for row in external}
-    assert statuses["tgconvertor"] == "not_installed"
-    assert statuses["opentele2"] == "not_integrated"
-    assert statuses["android-teleporter"] == "not_integrated"
-    tg = next(row for row in external if row["id"] == "tgconvertor")
-    assert tg["install_supported"] is True
+    assert statuses == {
+        "tgconvertor": "not_installed",
+        "opentele2": "not_installed",
+        "android-teleporter": "not_installed",
+    }
+    assert all(row["install_supported"] for row in external)
+
+
+def test_install_refuses_unsupported_platform(tmp_path: Path, monkeypatch) -> None:
+    import asyncio
+
+    import pytest
+
+    monkeypatch.setattr("core.converters.manager.select_artifact", lambda *a, **k: None)
+    manager = ConverterManager(tmp_path)
+    with pytest.raises(ValueError, match="нет проверенного wheel"):
+        asyncio.run(manager.install("opentele2"))
+
+
+def test_install_plan_covers_every_installable_engine() -> None:
+    from core.converters.manager import INSTALL_PLANS
+
+    for converter_id in INSTALL_PLANS:
+        spec = BY_ID[converter_id]
+        assert spec.artifacts, converter_id
+        assert spec.integration == "installable"
+        assert spec.pinned_version == INSTALL_PLANS[converter_id].version
+
+
+def test_select_artifact_matches_platform() -> None:
+    from core.converters.manager import select_artifact
+
+    spec = BY_ID["opentele2"]
+    assert select_artifact(spec.artifacts, system="Windows", machine="AMD64", libc="",
+                           termux=False).filename == "opentele2-2.0.0-cp38-abi3-win_amd64.whl"
+    glibc = select_artifact(spec.artifacts, system="Linux", machine="x86_64",
+                            libc="glibc 2.31", termux=False)
+    assert glibc is not None and "manylinux_2_17_x86_64" in glibc.filename
+    musl = select_artifact(spec.artifacts, system="Linux", machine="x86_64",
+                           libc="musl 1.2", termux=False)
+    assert musl is not None and "musllinux_1_2_x86_64" in musl.filename
+    assert select_artifact(spec.artifacts, system="Linux", machine="aarch64",
+                           libc="", termux=True) is None
+    pure = BY_ID["android-teleporter"]
+    assert select_artifact(pure.artifacts, system="Linux", machine="aarch64",
+                           libc="", termux=True).filename == "androidteleporter-1.2.1-py3-none-any.whl"
 
 
 def test_release_metadata_is_not_exposed_as_install_command() -> None:
@@ -89,13 +130,14 @@ def test_tgconvertor_becomes_selectable_only_with_active_python(tmp_path: Path) 
 
 def test_tgconvertor_wheel_hash_is_pinned() -> None:
     spec = BY_ID["tgconvertor"]
-    assert spec.wheel_filename == "tgconvertor-0.3.0-py3-none-any.whl"
-    assert spec.wheel_sha256 == "2f03f6231b2b0d4f794e1fad06ef54a47f13d4222c57a91df35e3e6c2fdf1fb6"
+    assert len(spec.artifacts) == 1
+    assert spec.artifacts[0].filename == "tgconvertor-0.3.0-py3-none-any.whl"
+    assert spec.artifacts[0].sha256 == "2f03f6231b2b0d4f794e1fad06ef54a47f13d4222c57a91df35e3e6c2fdf1fb6"
 
 
 def test_installer_passes_final_wheel_not_download_temp_path() -> None:
     source = (Path(__file__).parents[1] / "core" / "converters" / "manager.py").read_text(encoding="utf-8")
-    assert 'wheel_download_path = self.install_root / f"{spec.wheel_filename}.download"' in source
+    assert 'wheel_download_path = self.install_root / f"{artifact.filename}.download"' in source
     assert 'wheel_download_path.replace(wheel_path)' in source
     assert '"--no-index", "--no-deps", str(wheel_path)' in source
     assert 'str(wheel_download_path), timeout=180' not in source

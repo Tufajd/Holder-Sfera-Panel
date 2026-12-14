@@ -179,6 +179,26 @@ public class MainActivity extends Activity {
     private static String fileName(String url, String contentDisposition) {
         String name = null;
         if (contentDisposition != null) {
+            String lowerCd = contentDisposition.toLowerCase();
+            int star = lowerCd.indexOf("filename*=");
+            if (star >= 0) {
+                // RFC 5987: filename*=UTF-8''%D1%84%D0%B0%D0%B9%D0%BB.zip
+                String ext = contentDisposition.substring(star + "filename*=".length()).trim();
+                int semi = ext.indexOf(';');
+                if (semi >= 0) {
+                    ext = ext.substring(0, semi).trim();
+                }
+                int quote = ext.indexOf("''");
+                if (quote >= 0) {
+                    ext = ext.substring(quote + 2);
+                }
+                ext = ext.replace("\"", "");
+                if (!ext.isEmpty()) {
+                    name = Uri.decode(ext);
+                }
+            }
+        }
+        if (name == null && contentDisposition != null) {
             String lower = contentDisposition.toLowerCase();
             int idx = lower.indexOf("filename=");
             if (idx >= 0) {

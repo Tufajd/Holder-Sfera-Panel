@@ -16,6 +16,15 @@ from web.deps import (
 router = APIRouter()
 
 
+def _browser_form(request: Request) -> bool:
+    """Отправку формы живым браузером видно по `Accept: text/html`.
+
+    Фоновые клиенты и `curl`/PowerShell шлют `*/*`, поэтому выборами
+    главного они не занимаются.
+    """
+    return "text/html" in request.headers.get("accept", "")
+
+
 @router.get("/login", response_class=HTMLResponse)
 async def login_page(request: Request, deps: AppDeps = Depends(get_deps)) -> Response:
     """Показать форму входа или увести на обзор, если сессия жива."""
@@ -34,6 +43,16 @@ async def login_submit(request: Request, deps: AppDeps = Depends(get_deps)) -> R
     limiter = request.app.state.limiter
     client_ip = ip_of(request)
 
+    if deps.devices is not None and request.state.device_id:
+        deps.devices.record(
+            request.state.device_id,
+            ip=client_ip,
+            ua=request.headers.get("user-agent", ""),
+            path=request.url.path,
+            seen_login=True,
+            force=True,
+        )
+
     if limiter.blocked(client_ip):
         return deps.renderer.render(
             request, "login.html", status=429,
@@ -50,6 +69,17 @@ async def login_submit(request: Request, deps: AppDeps = Depends(get_deps)) -> R
 
     limiter.reset(client_ip)
     log_event(deps.db.conn, "info", "panel_login", ip=client_ip)
+    if deps.devices is not None and request.state.device_id:
+        deps.devices.record(
+            request.state.device_id, ip=client_ip,
+            ua=request.headers.get("user-agent", ""), path=request.url.path,
+            login=True, force=True,
+        )
+        # Главным становится только живой браузер, который открыл форму.
+        # Скрипт или API-клиент с тем же токеном роль не перехватывает:
+        # иначе один служебный вход отбирал её у настоящего устройства.
+        if _browser_form(request):
+            deps.devices.elect(request.state.device_id)
     return _authorized(request, deps)
 
 

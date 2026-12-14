@@ -84,11 +84,28 @@ async def export_tdata(request: Request, deps: AppDeps = Depends(get_deps)) -> J
         return _failure("NOTHING_TO_IMPORT", "Выберите аккаунты")
     passcode = payload.get("passcode") or payload.get("password") if isinstance(payload, dict) else None
     mode = payload.get("mode") if isinstance(payload, dict) else None
-    job_id = await deps.exports.start_tdata(
-        ids,
-        passcode=str(passcode) if passcode else "",
-        mode=str(mode) if mode in ("single_common", "separate") else None,
-    )
+    engine = str(payload.get("engine") or "native") if isinstance(payload, dict) else "native"
+    if engine not in {"native", "opentele2"}:
+        return _failure("EXPORT_FORMAT_UNSUPPORTED", "Неизвестный движок TData.")
+    adapter_python = None
+    if engine == "opentele2":
+        manager = manager_for(request)
+        adapter_python = manager.converter_python("opentele2")
+        if not manager.converter_available("opentele2") or adapter_python is None:
+            return _failure(
+                "EXPORT_ENGINE_UNAVAILABLE",
+                "OpenTele2 не установлен. Установите движок в «Эксперт хранилища».",
+            )
+    try:
+        job_id = await deps.exports.start_tdata(
+            ids,
+            passcode=str(passcode) if passcode else "",
+            mode=str(mode) if mode in ("single_common", "separate") else None,
+            engine=engine,
+            adapter_python=adapter_python,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _failure(getattr(exc, "error_code", "EXPORT_FAILED"), str(exc))
     return JSONResponse({"success": True, "job_id": job_id, "type": "tdata"})
 
 

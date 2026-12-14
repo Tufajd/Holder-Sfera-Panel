@@ -54,17 +54,23 @@ class PreviewService:
         *,
         passcode: str = "",
         dry_run: bool = False,
+        converter: Converter | None = None,
     ) -> dict[str, Any]:
         """Разобрать архив без сети. Возвращает метаданные найденных сессий."""
         limits = self._limits()
         started = time.monotonic()
+        convert = converter if converter is not None else self._converter
+        takes_limits = convert is read_tdata_sessions or getattr(
+            convert, "accepts_limits", False
+        )
         try:
-            raw = await asyncio.wait_for(
-                asyncio.to_thread(
-                    self._converter, archive, workdir, passcode, self._tdata_limits(limits)
-                ),
-                limits["tdata_timeout"],
-            )
+            if takes_limits:
+                call = asyncio.to_thread(
+                    convert, archive, workdir, passcode, self._tdata_limits(limits)
+                )
+            else:
+                call = asyncio.to_thread(convert, archive, workdir, passcode)
+            raw = await asyncio.wait_for(call, limits["tdata_timeout"])
             sessions = [item for item in raw if isinstance(item, TdataSession)]
         except TDataConversionError:
             raise

@@ -6,6 +6,8 @@ import asyncio
 import json
 from pathlib import Path
 
+from .verify import ConversionVerifyError, verify_converted
+
 
 _WORKER = r'''import asyncio, json, sys
 from TGConvertor import convert
@@ -74,6 +76,18 @@ def _check_output(output_path: Path, detail: str = "") -> Path:
     return output_path
 
 
+def _verified_output(
+    target_format: str, output_path: Path, session: str, user_id: int | None
+) -> Path:
+    """Сверить файл с исходной сессией; битый результат удалить и не отдавать."""
+    try:
+        verify_converted(target_format, output_path, session, user_id=user_id)
+    except ConversionVerifyError as exc:
+        output_path.unlink(missing_ok=True)
+        raise TGConvertorError(f"Результат не прошёл проверку: {exc}") from exc
+    return _check_output(output_path)
+
+
 async def convert_telethon_string(
     python: Path | None,
     session: str,
@@ -129,7 +143,7 @@ async def convert_telethon_string(
     if result.get("ok") is not True:
         output_path.unlink(missing_ok=True)
         raise TGConvertorError("TGConvertor не подтвердил завершение")
-    return _check_output(output_path)
+    return _verified_output(target_format, output_path, session, user_id)
 
 
 async def _convert_bundled(
@@ -158,7 +172,7 @@ async def _convert_bundled(
     except Exception as exc:  # noqa: BLE001 — never leak the session string
         output_path.unlink(missing_ok=True)
         raise TGConvertorError(_safe_detail(exc)) from exc
-    return _check_output(output_path)
+    return _verified_output(target_format, output_path, session, user_id)
 
 
 def _safe_detail(exc: BaseException) -> str:

@@ -11,6 +11,7 @@ import base64
 import hashlib
 import hmac
 import os
+import secrets
 import time
 
 COOKIE_SESSION = "holder_session"
@@ -27,28 +28,51 @@ def _unb64(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 
+def _session_mac(token: str, payload: str) -> bytes:
+    return hmac.new(token.encode("utf-8"), payload.encode(), hashlib.sha256).digest()
+
+
+def _fresh(ts_raw: str, *, ttl: int, now: int | None, not_before: int) -> bool:
+    if not ts_raw.isdigit():
+        return False
+    ts = int(ts_raw)
+    current = int(now if now is not None else time.time())
+    return (
+        ts <= current + CLOCK_SKEW
+        and current - ts <= ttl
+        and ts >= not_before
+    )
+
+
 def issue_session(token: str, *, ttl: int = SESSION_TTL, now: int | None = None) -> str:
     ts = str(int(now if now is not None else time.time()))
-    mac = hmac.new(token.encode("utf-8"), f"session:{ts}".encode(), hashlib.sha256).digest()
-    return f"{ts}.{_b64(mac)}"
+    nonce = secrets.token_urlsafe(16)
+    mac = _session_mac(token, f"session:v2:{ts}:{nonce}")
+    return f"{ts}.{nonce}.{_b64(mac)}"
 
 
 def verify_session(
     value: str | None, token: str, *, ttl: int = SESSION_TTL,
     now: int | None = None, not_before: int = 0,
 ) -> bool:
-    if not value or not token or "." not in value:
+    if not value or not token:
         return False
-    ts_raw, mac_raw = value.split(".", 1)
-    if not ts_raw.isdigit():
+    parts = value.split(".")
+    if len(parts) == 3:
+        ts_raw, nonce, mac_raw = parts
+        if not 16 <= len(nonce) <= 64:
+            return False
+        if not all(ch.isalnum() or ch in "-_" for ch in nonce):
+            return False
+        payload = f"session:v2:{ts_raw}:{nonce}"
+    elif len(parts) == 2:
+        ts_raw, mac_raw = parts
+        payload = f"session:{ts_raw}"
+    else:
         return False
-    ts = int(ts_raw)
-    current = int(now if now is not None else time.time())
-    if ts > current + CLOCK_SKEW or current - ts > ttl or ts < not_before:
+    if not _fresh(ts_raw, ttl=ttl, now=now, not_before=not_before):
         return False
-    expected = hmac.new(
-        token.encode("utf-8"), f"session:{ts_raw}".encode(), hashlib.sha256
-    ).digest()
+    expected = _session_mac(token, payload)
     try:
         got = _unb64(mac_raw)
     except Exception:  # noqa: BLE001

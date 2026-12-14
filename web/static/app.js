@@ -1091,6 +1091,36 @@
     window.location.reload();
   }
 
+  /* ---------- пуш от главного администратора ---------- */
+  var pendingPush = null;
+  var pushTimer = null;
+
+  function showPush(text, ms) {
+    var layer = $('#push-layer');
+    if (!layer || !text) { return; }
+    var node = document.createElement('div');
+    node.className = 'push';
+    node.setAttribute('role', 'status');
+    node.textContent = text;
+    layer.appendChild(node);
+    void node.offsetWidth;  /* кадр, чтобы анимация входа сработала */
+    node.classList.add('in');
+    window.clearTimeout(pushTimer);
+    pushTimer = window.setTimeout(function () {
+      node.classList.remove('in');
+      node.classList.add('out');
+      window.setTimeout(function () { node.remove(); }, 340);
+    }, Math.max(1200, ms || 3000));
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && pendingPush) {
+      var text = pendingPush;
+      pendingPush = null;
+      showPush(text, 3000);
+    }
+  });
+
   function paintAccess(open, clients, expiresIn) {
     var panel = $('#access-panel');
     if (!panel) { return; }
@@ -1303,6 +1333,45 @@
       refreshDiagnosticsProblems();
     });
     source.addEventListener('access.forbidden', blockAccess);
+    source.addEventListener('device.blocked', blockAccess);
+    source.addEventListener('device.notice', function (event) {
+      var message;
+      try { message = JSON.parse(event.data); } catch (e) { return; }
+      var data = message.data || {};
+      var text = String(data.text || '');
+      if (!text) { return; }
+      /* Две вкладки одного устройства не должны показать пуш дважды. */
+      if (data.id != null) {
+        var key = 'holder.push.' + data.id;
+        try {
+          if (localStorage.getItem(key)) { return; }
+          localStorage.setItem(key, '1');
+        } catch (e) { /* приватный режим — покажем как есть */ }
+      }
+      if (document.hidden) { pendingPush = text; return; }
+      showPush(text, Number(data.timeout) || 3000);
+    });
+    source.addEventListener('device.role_changed', function (event) {
+      var message;
+      try { message = JSON.parse(event.data); } catch (e) { return; }
+      var role = (message.data || {}).role || 'guest';
+      var admin = role === 'admin' || role === 'owner';
+      var chip = $('.role-chip');
+      if (chip) {
+        chip.className = 'role-chip ' + role;
+        chip.textContent = role === 'owner' ? 'главный' : (role === 'admin' ? 'админ' : 'гость');
+      }
+      document.body.setAttribute('data-role', admin ? 'admin' : 'guest');
+      if (role === 'owner') {
+        toast('Вы назначены главным', 'ok');
+        window.setTimeout(function () { window.location.reload(); }, 900);
+        return;
+      }
+      /* Роль изменилась — снимок страницы устарел. Перезагрузка текущего
+         адреса упёрлась бы в 403 на /devices, поэтому идём на обзор. */
+      toast('Роль изменена', 'ok');
+      window.setTimeout(function () { window.location.assign('/'); }, 500);
+    });
     source.onerror = function () {
       sseOpen = false;
       source.close();
@@ -1600,7 +1669,7 @@
     if (!file) { impError(form, 'Выберите архив .zip или .tar.gz.'); return; }
     var data = new FormData();
     data.append('file', file);
-    ['local_passcode', 'dry_run'].forEach(function (name) {
+    ['local_passcode', 'dry_run', 'engine'].forEach(function (name) {
       var node = form.elements[name];
       if (node && (node.type === 'checkbox' ? node.checked : String(node.value || '').trim())) {
         data.append(name, node.type === 'checkbox' ? '1' : node.value.trim());
@@ -1829,6 +1898,7 @@
       var tbox = openTemplateModal('tdata-tpl');
       var input = tbox && $('input[type=file]', tbox);
       if (input) { input.focus(); }
+      refreshConvertedExportAvailability();
       return;
     }
     var tab = target.closest('[data-imp-tab]');
@@ -2134,19 +2204,44 @@
 
   function refreshConvertedExportAvailability() {
     var card = $('[data-export-format="converted"]');
-    if (!card) { return; }
+    var tdataOption = document.getElementById('export-tdata-engine-opentele2');
+    var importOption = document.querySelector('[data-opentele2-engine]');
+    if (!card && !tdataOption && !importOption) { return; }
     fetch('/api/converters/catalog', { credentials: 'same-origin', headers: FETCH_HEADERS })
       .then(function (response) { if (!response.ok) throw new Error('not available'); return response.json(); })
       .then(function (data) {
+        var rows = (data && data.converters) || [];
+        applyImportEngine(rows);
+        if (tdataOption) {
+          var installed = rows.some(function (row) { return row.id === 'opentele2' && row.can_select; });
+          tdataOption.disabled = !installed;
+          tdataOption.textContent = installed
+            ? 'OpenTele2 (формат Telegram Desktop)'
+            : 'OpenTele2 не установлен';
+        }
+        if (!card) { return; }
         var ready = data && data.selected_converter === 'tgconvertor'
-          && Array.isArray(data.converters)
-          && data.converters.some(function (row) { return row.id === 'tgconvertor' && row.can_select; });
+          && Array.isArray(rows)
+          && rows.some(function (row) { return row.id === 'tgconvertor' && row.can_select; });
         card.disabled = !ready;
         card.title = ready ? 'TGConvertor готов к экспорту' : 'Установите и выберите TGConvertor в разделе «Эксперт хранилища»';
       }).catch(function () {
+        if (!card) { return; }
         card.disabled = true;
         card.title = 'Доступно администратору после установки TGConvertor';
       });
+  }
+
+  function applyImportEngine(rows) {
+    var option = document.querySelector('[data-opentele2-engine]');
+    if (!option) { return; }
+    var installed = (rows || []).some(function (row) {
+      return row.id === 'opentele2' && row.can_select;
+    });
+    option.disabled = !installed;
+    option.textContent = installed
+      ? 'OpenTele2 (если установлен)'
+      : 'OpenTele2 не установлен';
   }
 
   function initExport() {
@@ -2220,7 +2315,10 @@
       if (password) {
         if (format === 'tdata') { payload.passcode = password; } else { payload.password = password; }
       }
-      if (format === 'tdata') { payload.mode = form.elements.mode.value; }
+      if (format === 'tdata') {
+      payload.mode = form.elements.mode.value;
+      if (form.elements.engine) { payload.engine = form.elements.engine.value; }
+    }
       if (format === 'converted') { payload.target_format = form.elements.target_format.value; }
       var error = $('#export-err');
       var status = $('#export-status');
@@ -2428,6 +2526,9 @@
     refreshAlerts();
     window.setInterval(refreshAlerts, 5000);
   }
+
+  window.toast = toast;
+  window.openTemplateModal = openTemplateModal;
 
   if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', boot); }
   else { boot(); }

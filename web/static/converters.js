@@ -62,7 +62,15 @@
     result.classList.toggle('error', Boolean(isError));
   }
 
-  function renderProgress(install) {
+  function converterName(data, converterId) {
+    var rows = (data && data.converters) || [];
+    for (var index = 0; index < rows.length; index += 1) {
+      if (rows[index].id === converterId) return rows[index].name;
+    }
+    return 'Конвертер';
+  }
+
+  function renderProgress(install, data) {
     var panel = document.getElementById('converter-install-progress');
     if (!panel) return;
     var stage = install.stage || 'idle';
@@ -90,7 +98,8 @@
     var logText = document.getElementById('converter-install-log-text');
     if (title) {
       title.textContent = stage === 'failed' ? 'Установка не завершена'
-        : (stage === 'completed' ? 'Установка завершена' : 'Установка TGConvertor');
+        : (stage === 'completed' ? 'Установка завершена'
+          : 'Установка ' + converterName(data, install.converter_id));
     }
     if (message) message.textContent = install.message || 'Ожидание…';
     if (percent) percent.textContent = String(install.percent || 0) + '%';
@@ -124,12 +133,14 @@
         + '. Он станет доступен после проверки и закрепления, текущая версия продолжает работать.';
     } else if (row.id === 'holder-native') {
       note = 'Обновляется вместе с Holder.';
-    } else if (row.id === 'tgconvertor' && row.can_select) {
-      note = 'Изолированное окружение готово: Telethon, Pyrogram, Kurigram, GramJS.';
-    } else if (row.id === 'tgconvertor') {
+    } else if (row.can_select) {
+      note = 'Изолированное окружение готово: адаптер подключён к операциям.';
+    } else if (row.install_supported) {
       note = 'Установка в отдельное окружение с проверкой SHA-256 и smoke-тестом.';
+    } else if (row.id === 'opentele2') {
+      note = 'Для этой платформы нет проверенного wheel; нативная сборка не выполняется.';
     } else {
-      note = 'Адаптер подключается отдельным этапом.';
+      note = 'Установка недоступна в этом окружении.';
     }
     var checked = row.release_source
       ? 'Источник: ' + sourceLabel(row.release_source) + (row.last_checked ? ', ' + timeAgo(row.last_checked) : '')
@@ -145,10 +156,8 @@
     } else if (row.install_supported) {
       action = '<button type="button" class="mini secondary" data-install-converter="'
         + escapeHtml(row.id) + '">Установить</button>';
-    } else if (row.id === 'tgconvertor') {
-      action = '<span class="muted small">Установка в Termux</span>';
     } else {
-      action = '';
+      action = '<span class="muted small">Установка недоступна</span>';
     }
     var repo = row.repository
       ? '<a class="button secondary mini" href="' + escapeHtml(row.repository)
@@ -176,7 +185,7 @@
     var p = data.platform || {};
     if (platform) {
       var parts = [p.system, p.machine, p.python ? 'Python ' + p.python : ''].filter(Boolean);
-      if (data.install_supported === false) parts.push('установка только в Termux');
+      if (data.install_supported === false) parts.push('установка недоступна');
       platform.textContent = parts.join(' · ');
     }
     if (cooldown) {
@@ -194,7 +203,7 @@
       count.textContent = String(data.converters.length) + ' '
         + plural(data.converters.length, 'движок', 'движка', 'движков');
     }
-    renderProgress(data.install_progress || {});
+    renderProgress(data.install_progress || {}, data);
     grid.setAttribute('aria-busy', 'false');
     if (!data.converters.length) {
       grid.innerHTML = '<div class="panel converter-empty">Каталог пуст.</div>';
@@ -319,7 +328,7 @@
     var button = document.querySelector('[data-install-converter="' + converterId + '"]');
     var csrf = document.querySelector('meta[name="csrf-token"]');
     if (button) { button.disabled = true; button.textContent = 'Установка…'; }
-    setResult('Установка TGConvertor в отдельном окружении. Журнал обновляется ниже.', false);
+    setResult('Установка ' + converterId + ' в отдельном окружении. Журнал обновляется ниже.', false);
     try {
       var response = await fetch('/api/converters/install', {
         method: 'POST', credentials: 'same-origin',
@@ -331,7 +340,7 @@
       if (!response.ok || !data.installed) {
         throw new Error(data.error || 'Установка не прошла, откройте журнал ниже.');
       }
-      setResult('TGConvertor установлен. Выберите его в каталоге.', false);
+      setResult('Движок установлен. Выберите его в каталоге.', false);
     } catch (error) {
       setResult('Ошибка установки: ' + error.message, true);
     } finally {

@@ -2,11 +2,21 @@
 
 ## Current implementation stage
 
-The converter catalog at `/expert` supports release metadata checks with a one-hour cooldown and an SSE stream for live installation state. `Holder Native` remains the default engine. TGConvertor 0.3.0 is the first external adapter connected to real export operations.
+The converter catalog at `/expert` supports release metadata checks with a one-hour cooldown and an SSE stream for live installation state. `Holder Native` remains the default engine. Three external adapters are now connected to real operations: TGConvertor, OpenTele2 and AndroidTelePorter.
 
-TGConvertor is installed into a versioned virtual environment under the Termux private home directory, not into the panel's Python environment. The installer downloads the exact `tgconvertor-0.3.0-py3-none-any.whl`, verifies its SHA-256 against the pinned value in `registry.py`, installs it without dependency resolution, then runs an offline synthetic conversion smoke-test before activation. Failed installs do not replace the active adapter. The panel invokes the adapter in a child Python process; the session string is sent over stdin, never as a command-line argument.
+Each adapter is installed into its own versioned virtual environment. The installer downloads the exact wheel pinned in `registry.py`, verifies its SHA-256 against the pinned value, installs it without dependency resolution, then runs an offline synthetic smoke-test before activation. Failed installs do not replace the active adapter. The panel invokes every adapter in a child Python process; secrets are sent over stdin, never as a command-line argument.
 
-Supported TGConvertor export targets in this phase:
+TGConvertor is a pure-Python wheel, so its venv is fully isolated. OpenTele2 ships a compiled wheel per platform and AndroidTelePorter needs Telethon at runtime, so those two venvs get the panel's own Telethon through `PYTHONPATH` instead of a second copy. Only the pinned adapter wheel lives inside the venv.
+
+## Adapters
+
+| Engine | Direction | Worker actions |
+|---|---|---|
+| TGConvertor 0.3.0 | Telethon → Pyrogram / Kurigram / GramJS | `convert` (export only) |
+| OpenTele2 2.0.0 | Telethon ↔ Telegram Desktop `tdata` | `write` (multi-account tdata), `read` (tdata → session strings) |
+| AndroidTelePorter 1.2.1 | Telegram Android `tgnet` ↔ Telethon | `to_tgnet` (bundle `files/` + `shared_prefs/`), `from_tgnet` |
+
+Supported TGConvertor export targets:
 
 - Pyrogram SQLite session (`.session`)
 - Kurigram SQLite session (`.session`)
@@ -14,16 +24,31 @@ Supported TGConvertor export targets in this phase:
 
 These conversions are offline. They transfer authorization/session data, not a full client backup. Entity/peer caches and other client state are not copied. A Telethon StringSession does not carry the bot flag, API ID or takeout ID; those values cannot be reconstructed from that string alone. Pyrogram/Kurigram output therefore requires the Holder account's Telegram user ID.
 
-The existing Holder Native Telethon package and Holder-native TData backup writer are unchanged. TGConvertor's tdata extra is not enabled in this phase because its dependency range targets OpenTele2 1.x, while the planned Desktop writer is OpenTele2 2.x.
+OpenTele2 writes a real Telegram Desktop `tdata` folder, including multiple accounts and an optional local passcode. The result is verified twice: OpenTele2 reloads its own output and compares auth keys, then the panel's built-in reader (`core/tdata_read.py`) parses the same folder and compares the keys again. For import, the archive is unpacked by the built-in safe extractor (link/zip-slip/size limits) and only then handed to OpenTele2.
+
+AndroidTelePorter is used as a `tgnet` codec, not as a `tdata` writer. Its `to_tdata` method depends on the OpenTele2 1.x API (and PyQt5/lxml at import time), so the worker replaces those imports with minimal in-process stubs, writes `userconfing.xml` with the standard library, and explicitly blocks `to_tdata`. `tdata` is always produced by the OpenTele2 adapter.
+
+The existing Holder Native Telethon package and Holder-native TData backup writer are unchanged and remain a separate option.
+
+## Wired into the panel flows
+
+`tdata` export and `tdata` import both choose an engine explicitly:
+
+- Export (`POST /api/accounts/export/tdata`, `engine` field, `accounts.html` → “Движок сборки TData”): `native` uses the Holder/Core Hub writer; `opentele2` builds a real Telegram Desktop `tdata` in the isolated venv. With `mode=separate` OpenTele2 writes one folder per account (`account_01/tdata`, `account_02/tdata`, …), with `single_common` one shared `tdata/`. The tree is zipped and checked by `validate_zip`; the job is saved with `validation="opentele2"`, so the legacy structural validator (which only understands the native layout) is skipped. The OpenTele2 option is enabled in the UI only when that engine reports `can_select`; otherwise the request fails with `409 EXPORT_ENGINE_UNAVAILABLE`.
+- Import (`POST /api/accounts/import/tdata` and `/api/import/tdata/analyze`, `engine` form field, `base.html` → “Движок разбора архива”): `native` uses `read_tdata_sessions`; `opentele2` gets `opentele2_adapter.import_converter(python)`, a converter marked `accepts_limits` so `TdataImportService` and `PreviewService` pass `TdataLimits` through. The archive is still unpacked by the built-in safe extractor first. Missing engine → `409 IMPORT_ENGINE_UNAVAILABLE`.
+- The engine choice is per job; it does not change the globally selected converter used by “converted” exports (that one still requires TGConvertor).
+
+Worker payloads are pure ASCII JSON on stdin and the child process runs in UTF-8 mode (`PYTHONUTF8`, `PYTHONIOENCODING`). Without this, Windows decoded stdin with the console code page and mangled Cyrillic paths, so the engine wrote `tdata` to a broken directory. `tests/test_converter_bridge.py` guards this.
+
 
 ## Engines
 
 | Engine | Intended role | Current state |
 |---|---|---|
 | Holder Native | Holder's own Telethon sessions and internal backup formats. A `.session` file may be accepted by other Telethon-based applications, but the whole Holder storage is not a portable third-party format. | Selectable; unchanged |
-| TGConvertor | Offline conversion between Telethon, Pyrogram, Kurigram and GramJS session representations. | Integrated for export; pinned 0.3.0 |
-| OpenTele2 | Telegram Desktop `tdata` read/write and multi-account storage. | Adapter pending; Android/Termux native build still needs verification |
-| AndroidTelePorter | Telegram Android-native data and supported session conversions. Not a generic Desktop `tdata` writer. | Adapter pending |
+| TGConvertor | Offline conversion between Telethon, Pyrogram, Kurigram and GramJS session representations. | Adapter connected; pinned 0.3.0 |
+| OpenTele2 | Telegram Desktop `tdata` read/write and multi-account storage. | Adapter connected; pinned 2.0.0; Termux native build not automated |
+| AndroidTelePorter | Telegram Android-native `tgnet` data and supported session conversions. Not a generic Desktop `tdata` writer. | Adapter connected; pinned 1.2.1 |
 
 ## Release and dependency policy
 
@@ -31,16 +56,15 @@ The existing Holder Native Telethon package and Holder-native TData backup write
 - The cooldown is one hour and is persisted under `HOLDER_ROOT/runtime/converters/update_state.json`.
 - A failed network attempt is also rate-limited for one hour to avoid repeated requests on every export.
 - A failed check is never interpreted as “no update”. The error remains visible in the catalog.
-- TGConvertor 0.3.0 is pinned to an immutable wheel filename and SHA-256. Its install is isolated from the panel environment.
-- If a newer release is detected but its package artifact has not been reviewed and pinned, TGConvertor selection/export is blocked rather than silently upgraded.
+- Every engine is pinned to immutable wheel filenames and SHA-256 values. The installer picks the allowed wheel for the current platform without a dependency resolver; unsupported platforms are refused instead of rebuilt silently.
+- If a newer release is detected but its package artifact has not been reviewed and pinned, selection/export is blocked rather than silently upgraded.
 - The current installer does not yet implement arbitrary-version updates or a user-triggered rollback UI. Versioned environments are retained so rollback can be added without replacing the panel environment.
 
 ## Remaining implementation stages
 
-1. Implement and platform-test the OpenTele2 2.x adapter, including a Termux-compatible native build path. Wire it to actual Telegram Desktop `tdata` export and import; preserve the existing Holder-native format as a separate option.
-2. Implement AndroidTelePorter as an explicit Android-native source adapter for user-supplied `tgnet.dat` and matching user configuration files; do not assume the app can read Telegram's private data directory.
-3. Add verified update manifests for new releases, activation/rollback controls, and a complete install log UI with copy/retry/close actions.
-4. Add adapter-level import flows and round-trip tests using synthetic sessions and real-world test archives supplied by the user.
-5. Test Termux ARMv7/ARM64, GNU/Linux x86_64/ARM64, Windows and macOS separately. No Android runtime test is claimed by the current development environment.
+1. Wire AndroidTelePorter into an explicit Android-source import screen that asks for `tgnet.dat` and the matching `userconfing.xml`; do not assume the app can read Telegram's private data directory.
+2. Add verified update manifests for new releases, activation/rollback controls, and a complete install log UI with copy/retry/close actions.
+3. Round-trip tests with real-world archives supplied by the user (synthetic sessions are already covered by the adapter tests; the OpenTele2 export→import loop is exercised by `HOLDER_TEST_OPENTELE2_PYTHON`).
+4. Test Termux ARMv7/ARM64, GNU/Linux x86_64/ARM64, Windows and macOS separately. No Android runtime test is claimed by the current development environment; Termux currently has no automated OpenTele2 build.
 
 The current screen and API are the foundation for these stages; they are not a claim that all external converters or the full self-updater are complete.

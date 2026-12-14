@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import shutil
 import tempfile
 import time
 import uuid
@@ -19,11 +20,18 @@ from core.config import Settings
 from core.crypto import Vault, new_salt
 from core.db import Database, get_setting, set_setting
 from core.errors import ExportError, ImportSessionError, TDataConversionError
-from core.export_validation import validate_telethon_archive, validate_tdata_archive, validate_written_file
+from core.export_validation import (
+    validate_telethon_archive,
+    validate_tdata_archive,
+    validate_written_file,
+    validate_zip,
+)
 from core.events import log_event
 from core.tdata_write import account_from_session, write_archive
 from core.telethon_import import TelethonImportService
 from core.telethon_port import sqlite_session_from_string, string_session_from_sqlite
+from core.converters import opentele2_adapter
+from core.converters.bridge import WorkerError
 from core.converters.tgconvertor_adapter import (
     convert_telethon_string,
     in_process_tgconvertor_version,
@@ -47,6 +55,16 @@ def panel_id(conn) -> str:
         value = uuid.uuid4().hex
         set_setting(conn, PANEL_ID_KEY, value)
     return value
+
+
+def _zip_directory(root: Path) -> bytes:
+    """Упаковать каталог в ZIP с путями относительно корня."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(root.rglob("*")):
+            if path.is_file():
+                archive.write(path, path.relative_to(root).as_posix())
+    return buffer.getvalue()
 
 
 class ExportService:
@@ -133,11 +151,24 @@ class ExportService:
 
     async def start_tdata(
         self, account_ids: list[int], *, passcode: str | None = None,
-        mode: str | None = None, actor: str = "admin",
+        mode: str | None = None, engine: str = "native",
+        adapter_python: Path | None = None, actor: str = "admin",
     ) -> str:
-        job_id = export_jobs.create(self._db, "tdata", len(account_ids))
         chosen = mode or runtime_settings.tdata_export_mode(self._db.conn)
-        self._spawn(job_id, self._run_tdata(job_id, account_ids, passcode or "", chosen, actor))
+        if engine not in {"native", "opentele2"}:
+            raise ExportError("EXPORT_FORMAT_UNSUPPORTED", "Неизвестный движок TData.")
+        python: Path | None = None
+        if engine == "opentele2":
+            python = Path(adapter_python) if adapter_python is not None else None
+            if python is None or not python.is_file():
+                raise ExportError(
+                    "EXPORT_ENGINE_UNAVAILABLE",
+                    "OpenTele2 не установлен. Установите движок в «Эксперт хранилища».",
+                )
+        job_id = export_jobs.create(self._db, "tdata", len(account_ids))
+        self._spawn(job_id, self._run_tdata(
+            job_id, account_ids, passcode or "", chosen, actor, engine, python,
+        ))
         return job_id
 
     async def start_converted(
@@ -280,14 +311,17 @@ class ExportService:
     # --- экспорт TData ------------------------------------------------
 
     async def _run_tdata(
-        self, job_id: str, account_ids: list[int], passcode: str, mode: str, actor: str
+        self, job_id: str, account_ids: list[int], passcode: str, mode: str,
+        actor: str, engine: str = "native", adapter_python: Path | None = None,
     ) -> None:
         started = time.monotonic()
         export_jobs.update(self._db, job_id, status=export_jobs.PROCESSING,
                            message="Собираем TData...")
+        validation = "legacy"
         try:
             rows = self._rows(account_ids)
             accounts = []
+            sources: list[dict[str, Any]] = []
             for row in rows:
                 if row["tg_user_id"] is None:
                     continue
@@ -301,47 +335,95 @@ class ExportService:
                         "EXPORT_SOURCE_INVALID", "Сессия аккаунта не подходит для TData.",
                         stage="source",
                     ) from exc
+                sources.append({"session": session, "user_id": int(row["tg_user_id"])})
             if not accounts:
                 raise ExportError("EXPORT_SOURCE_INVALID", "Нет аккаунтов с telegram_id.", stage="source")
-            from core import hub
-            use_hub = False
-            use_hub = await asyncio.to_thread(hub.available)
-            if use_hub:
-                try:
-                    blob = await hub.write_tdata_async(
-                        accounts, passcode=passcode, mode=mode
-                    )
-                    hub.validate_tdata_blob(blob)
-                except hub.HubError as exc:
-                    raise ExportError(
-                        "EXPORT_HUB_FAILED",
-                        f"Core Hub не собрал tdata: {exc.message}",
-                        stage="tdata",
-                    ) from exc
+            if engine == "opentele2":
+                blob = await self._build_opentele2_tdata(
+                    job_id, sources, passcode, mode, adapter_python,
+                )
+                validation = "opentele2"
             else:
-                if await asyncio.to_thread(hub.is_android):
-                    raise ExportError(
-                        "EXPORT_HUB_UNAVAILABLE",
-                        "Ядро Core Hub не установлено или не отвечает.",
-                        stage="tdata",
-                    )
-                try:
-                    blob = await asyncio.to_thread(
-                        write_archive, accounts, passcode=passcode, mode=mode
-                    )
-                except TDataConversionError as exc:
-                    raise ExportError(
-                        "EXPORT_VALIDATION_FAILED", "TData не прошёл самопроверку.",
-                        stage="selfcheck",
-                    ) from exc
-                validate_tdata_archive(blob, len(accounts), mode=mode, stage="archive")
+                blob, validation = await self._build_native_tdata(accounts, passcode, mode)
         except Exception as exc:  # noqa: BLE001
             self._fail(job_id, exc, len(account_ids), actor, "tdata")
             return
         await self._save(
             job_id, blob, "tdata", len(accounts), actor, started, mode,
-            validation="hub" if use_hub else "legacy",
+            validation=validation,
         )
+
+    async def _build_native_tdata(
+        self, accounts: list[Any], passcode: str, mode: str,
+    ) -> tuple[bytes, str]:
+        from core import hub
+        use_hub = await asyncio.to_thread(hub.available)
+        if use_hub:
+            try:
+                blob = await hub.write_tdata_async(accounts, passcode=passcode, mode=mode)
+                hub.validate_tdata_blob(blob)
+            except hub.HubError as exc:
+                raise ExportError(
+                    "EXPORT_HUB_FAILED",
+                    f"Core Hub не собрал tdata: {exc.message}",
+                    stage="tdata",
+                ) from exc
+            return blob, "hub"
+        if await asyncio.to_thread(hub.is_android):
+            raise ExportError("EXPORT_HUB_UNAVAILABLE", "Ядро Core Hub не установлено или не отвечает.",
+                              stage="tdata")
+        try:
+            blob = await asyncio.to_thread(
+                write_archive, accounts, passcode=passcode, mode=mode
+            )
+        except TDataConversionError as exc:
+            raise ExportError(
+                "EXPORT_VALIDATION_FAILED", "TData не прошёл самопроверку.",
+                stage="selfcheck",
+            ) from exc
+        validate_tdata_archive(blob, len(accounts), mode=mode, stage="archive")
+        return blob, "legacy"
+
+    async def _build_opentele2_tdata(
+        self, job_id: str, sources: list[dict[str, Any]], passcode: str,
+        mode: str, adapter_python: Path | None,
+    ) -> bytes:
+        """Собрать TData движком OpenTele2 и упаковать каталог в ZIP."""
+        folder = self._settings.exports_dir
+        folder.mkdir(parents=True, exist_ok=True)
+        work_root = folder / f"opentele2-{job_id[:8]}"
+        try:
+            work_root.mkdir(parents=True, exist_ok=True)
+            if mode == "separate":
+                for index, item in enumerate(sources, start=1):
+                    target = work_root / f"account_{index:02d}" / "tdata"
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    await opentele2_adapter.write_tdata(
+                        adapter_python, [item], target, passcode=passcode,
+                    )
+                    export_jobs.update(
+                        self._db, job_id, done=index,
+                        message=f"OpenTele2: собрано {index} из {len(sources)} TData...",
+                    )
+            else:
+                await opentele2_adapter.write_tdata(
+                    adapter_python, list(sources), work_root / "tdata", passcode=passcode,
+                )
+                export_jobs.update(
+                    self._db, job_id, done=len(sources),
+                    message=f"OpenTele2: собрано {len(sources)} аккаунтов в один TData...",
+                )
+            blob = await asyncio.to_thread(_zip_directory, work_root)
+        except WorkerError as exc:
+            raise ExportError(
+                "EXPORT_VALIDATION_FAILED",
+                f"OpenTele2 не собрал TData: {str(exc)[:200]}",
+                stage="tdata",
+            ) from exc
+        finally:
+            shutil.rmtree(work_root, ignore_errors=True)
+        validate_zip(blob, set(), stage="archive")
+        return blob
 
     # --- внешние форматы TGConvertor ---------------------------------
 
@@ -512,7 +594,7 @@ class ExportService:
                 self._validate_converted_archive(
                     converted_blob, total, kind.split(":", 1)[1], encrypted=is_encrypted,
                 )
-            elif kind == "tdata" and validation == "hub":
+            elif kind == "tdata" and validation in {"hub", "opentele2"}:
                 pass
             else:
                 validate_written_file(tmp, kind=kind, accounts=total, mode=mode)

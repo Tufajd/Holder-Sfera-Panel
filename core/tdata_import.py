@@ -90,6 +90,7 @@ class TdataImportService:
         api_id: Any = None,
         api_hash: Any = None,
         actor: str = "admin",
+        converter: Converter | None = None,
     ) -> str:
         """Поставить импорт в работу и вернуть id задачи."""
         job_id = uuid.uuid4().hex
@@ -98,7 +99,10 @@ class TdataImportService:
         self._persist(job)
         self._prune()
         task = asyncio.create_task(
-            self._run(job_id, archive, workdir, passcode, api_id, api_hash, actor)
+            self._run(
+                job_id, archive, workdir, passcode, api_id, api_hash, actor,
+                converter or self._converter,
+            )
         )
         self._tasks[job_id] = task
         task.add_done_callback(lambda _: self._tasks.pop(job_id, None))
@@ -175,23 +179,25 @@ class TdataImportService:
         api_id: Any,
         api_hash: Any,
         actor: str,
+        converter: Converter | None = None,
     ) -> None:
         started = time.monotonic()
         job = self._jobs[job_id]
         self._set(job, PROCESSING, RUNNING_MESSAGE)
+        convert = converter if converter is not None else self._converter
         try:
-            if self._converter is read_tdata_sessions:
+            if convert is read_tdata_sessions or getattr(convert, "accepts_limits", False):
                 tdata_limits = self._tdata_limits()
                 raw = await asyncio.wait_for(
                     asyncio.to_thread(
-                        self._converter, archive, workdir / "tdata", passcode, tdata_limits
+                        convert, archive, workdir / "tdata", passcode, tdata_limits
                     ),
                     self._settings.tdata_timeout,
                 )
             else:
                 raw = await asyncio.wait_for(
                     asyncio.to_thread(
-                        self._converter, archive, workdir / "tdata", passcode
+                        convert, archive, workdir / "tdata", passcode
                     ),
                     self._settings.tdata_timeout,
                 )

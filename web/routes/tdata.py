@@ -16,12 +16,14 @@ from fastapi.responses import JSONResponse
 from starlette.datastructures import UploadFile
 
 from core import runtime_settings
+from core.converters import opentele2_adapter
 from core.errors import ImportSessionError, TDataConversionError
 from core.import_errors import status_for
 from core.tdata_read import ARCHIVE_SUFFIXES
 from core.version import TDATA_PARSER_VERSION
 from web import security
 from web.deps import AppDeps, get_deps, is_admin
+from web.routes.converters import manager_for
 from web.routes.imports import payload_for
 from web.uploads import upload_root
 
@@ -51,6 +53,23 @@ def _suffix(name: str) -> str | None:
         if lowered.endswith(suffix):
             return suffix
     return None
+
+
+class EngineUnavailable(Exception):
+    """Запрошенный движок разбора не установлен."""
+
+
+def _parser_for(request: Request, engine: str):
+    """Конвертер архива под выбранный движок; None — встроенный разбор."""
+    if not engine or engine == "native":
+        return None
+    if engine != "opentele2":
+        raise ValueError("Неизвестный движок разбора")
+    manager = manager_for(request)
+    python = manager.converter_python("opentele2")
+    if python is None or not manager.converter_available("opentele2"):
+        raise EngineUnavailable
+    return opentele2_adapter.import_converter(python)
 
 
 async def _save(upload: UploadFile, target: Path, limit: int) -> int:
@@ -93,6 +112,13 @@ async def start(request: Request, deps: AppDeps = Depends(get_deps)) -> JSONResp
         return _failure("INVALID_ARCHIVE")
     folder: Path | None = None
     try:
+        engine = str(form.get("engine") or "native")
+        try:
+            converter = _parser_for(request, engine)
+        except EngineUnavailable:
+            return _failure("IMPORT_ENGINE_UNAVAILABLE")
+        except ValueError as exc:
+            return _failure("INVALID_INPUT", str(exc))
         upload = form.get("file")
         if not isinstance(upload, UploadFile) or not upload.filename:
             return _failure("INVALID_FILE", "Выберите архив .zip или .tar.gz.")
@@ -112,6 +138,7 @@ async def start(request: Request, deps: AppDeps = Depends(get_deps)) -> JSONResp
             passcode=str(form.get("local_passcode") or ""),
             api_id=form.get("api_id"), api_hash=form.get("api_hash"),
             actor="admin" if is_admin(request) else "guest",
+            converter=converter,
         )
     except ImportSessionError as exc:
         if folder is not None:
@@ -196,6 +223,13 @@ async def analyze(request: Request, deps: AppDeps = Depends(get_deps)) -> JSONRe
         return _failure("INVALID_ARCHIVE")
     folder: Path | None = None
     try:
+        engine = str(form.get("engine") or "native")
+        try:
+            converter = _parser_for(request, engine)
+        except EngineUnavailable:
+            return _failure("IMPORT_ENGINE_UNAVAILABLE")
+        except ValueError as exc:
+            return _failure("INVALID_INPUT", str(exc))
         upload = form.get("file")
         if not isinstance(upload, UploadFile) or not upload.filename:
             return _failure("INVALID_FILE", "Выберите архив .zip или .tar.gz.")
@@ -213,7 +247,8 @@ async def analyze(request: Request, deps: AppDeps = Depends(get_deps)) -> JSONRe
         dry = str(form.get("dry_run") or "").lower() in {"1", "true", "on", "yes"}
         passcode = str(form.get("passcode") or form.get("local_passcode") or "")
         result = await previews.analyze(
-            archive, folder / "work", passcode=passcode, dry_run=dry
+            archive, folder / "work", passcode=passcode, dry_run=dry,
+            converter=converter,
         )
     except ImportSessionError as exc:
         return _failure(exc)

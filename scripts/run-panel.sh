@@ -23,7 +23,6 @@ if [[ ! -x "$ROOT/.venv/bin/python" ]]; then
   exit 1
 fi
 
-export HOLDER_ROOT="$ROOT"
-echo "[run-panel] start $(date -Is) root=$HOLDER_ROOT" >>"$LOG"
+echo "[run-panel] start $(date -Is) root=${HOLDER_ROOT:-$ROOT}" >>"$LOG"
 
 exec "$ROOT/.venv/bin/python" main.py >>"$LOG" 2>&1

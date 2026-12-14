@@ -1,0 +1,85 @@
+/* Holder Sfera — мобильный слой: нижняя панель вкладок, облегчённый режим, запасные значения.
+ * Подключается после style.css и ничего в нём не меняет на экранах от 720px. */
+
+/* ---------- 1. Запасные значения для старых WebView (без color-mix) ---------- */
+@supports not (color:color-mix(in srgb,red,blue)){
+  :root{
+    --line-soft:#1d2438;--line-strong:rgba(238,242,250,.22);--field:#161d2c;
+    --accent-soft:rgba(106,168,255,.14);--accent-glow:rgba(106,168,255,.34);
+    --ring:0 0 0 3px rgba(106,168,255,.26);
+  }
+  html[data-theme="light"],html[data-theme="lavender"],html[data-theme="mint"],html[data-theme="peach"],html[data-theme="sky"]{
+    --line-soft:#e3e8f1;--line-strong:rgba(16,23,37,.22);--field:#f7f9fd;
+    --accent-soft:rgba(47,127,214,.12);--accent-glow:rgba(47,127,214,.3);--ring:0 0 0 3px rgba(47,127,214,.24);
+  }
+  .badge.ready,.badge.ok{border-color:var(--ok)}
+  .badge.await_code,.badge.await_password,.badge.risk{border-color:var(--warn)}
+  .badge.error,.badge.cancelled,.badge.banned,.badge.quarantine{border-color:var(--err)}
+}
+
+/* ---------- 2. Облегчённый режим: без размытия и анимаций ---------- */
+html.lite *,html.lite *::before,html.lite *::after{
+  animation:none!important;transition:none!important;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+}
+html.lite body::before{display:none}
+html.lite .top,html.lite .tabbar,html.lite .glass,html.lite .bulk,html.lite .login{background:var(--panel)!important}
+html.lite .cards li,html.lite .list li{content-visibility:auto;contain-intrinsic-size:auto 84px}
+
+/* ---------- 3. Нижняя панель вкладок (только телефоны) ---------- */
+.tabbar{display:none}
+@media(max-width:719px){
+  /* верхняя панель в одну строку: логотип, роль, выход; вкладки уходят вниз */
+  #nav{display:none}
+  .top{flex-wrap:nowrap;gap:8px;padding:8px 12px}
+  .top .inline{margin-left:auto}
+  .brand{font-size:1rem}
+  main{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+  footer{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+  .bulk{bottom:calc(78px + env(safe-area-inset-bottom))}
+  #toast{bottom:calc(86px + env(safe-area-inset-bottom))}
+
+  .tabbar{
+    display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;
+    position:fixed;left:0;right:0;bottom:0;z-index:45;
+    padding:6px 8px calc(6px + env(safe-area-inset-bottom));
+    background:var(--glass);border-top:1px solid var(--line-soft);
+    -webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);
+  }
+  .tabbar>a,.tabbar>details>summary{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+    min-height:52px;padding:6px 2px;border-radius:14px;list-style:none;cursor:pointer;
+    color:var(--muted);font-size:.6875rem;font-weight:550;line-height:1.1;text-align:center;
+    -webkit-tap-highlight-color:transparent;transition:color .2s,background-color .2s;
+  }
+  .tabbar>details>summary::-webkit-details-marker{display:none}
+  .tabbar>details>summary::after{display:none}
+  .tabbar svg{width:23px;height:23px;display:block;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .tabbar>a.on,.tabbar>details[open]>summary,.tabbar>details.on>summary{color:var(--accent);background:var(--accent-soft)}
+  .tabbar>a:active,.tabbar>details>summary:active{background:var(--hover)}
+  .tabbar>details{position:relative;min-width:0}
+  .tabbar .more-menu{
+    position:absolute;right:0;bottom:calc(100% + 10px);min-width:190px;padding:6px;
+    background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--shadow-lg);
+  }
+  .tabbar .more-menu a{
+    display:block;padding:12px 14px;border-radius:var(--r-xs);color:var(--text);font-size:.9375rem;font-weight:500;
+  }
+  .tabbar .more-menu a.on{color:var(--accent);background:var(--accent-soft)}
+  .tabbar .more-menu a:active{background:var(--hover)}
+}
+@media(max-width:719px) and (max-height:520px) and (orientation:landscape){
+  .tabbar>a,.tabbar>details>summary{min-height:42px;flex-direction:row;gap:6px;font-size:.75rem}
+  .tabbar svg{width:19px;height:19px}
+}
+
+/* на сенсорных экранах «залипающий» hover не должен приподнимать карточки */
+@media(hover:none){
+  .acard:hover,.converter-card:hover,.page-board .grid .card:hover{transform:none;box-shadow:var(--shadow-sm)}
+  .tile:hover .tile-body,.swatch:hover{transform:none}
+}
+
+/* ---------- 4. Планшеты и широкие экраны: плотнее сетка ---------- */
+@media(min-width:720px) and (max-width:1023px){
+  .search{grid-template-columns:minmax(0,2fr) minmax(130px,1fr) minmax(130px,1fr) auto}
+}

@@ -7,6 +7,7 @@ database/*.db
 database/*.db-wal
 database/*.db-shm
 database/*.db.bak
+database/*.db.pre-migrate-*
 database/avatars/
 database/uploads/
 sessions/
@@ -29,6 +30,8 @@ __pycache__/
 .ruff_cache/
 venv/
 .venv/
+dist/
+.serena/
 
 # superpowers workspace
 .superpowers/
@@ -44,3 +47,9 @@ android/gen/
 android-chaquopy/.gradle/
 android-chaquopy/local.properties
 android-chaquopy/**/build/
+
+# состояние рантайма и бэкапы правок
+runtime/
+*.py.bak
+*.session
+*.session-journal

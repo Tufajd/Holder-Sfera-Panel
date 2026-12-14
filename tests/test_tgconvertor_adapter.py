@@ -1,30 +1,87 @@
 import asyncio
 import json
 import os
+import sqlite3
+import sys
 import zipfile
 from pathlib import Path
 
-from core.converters.tgconvertor_adapter import convert_telethon_string
+import pytest
+
+from core.converters.tgconvertor_adapter import TGConvertorError, convert_telethon_string
 from core.export_service import ExportService
 
+KEY = bytes(range(256))
+posix_only = pytest.mark.skipif(
+    os.name == "nt", reason="поддельный воркер — исполняемый скрипт, только POSIX"
+)
 
-def test_worker_bridge_passes_secret_over_stdin_not_argv(tmp_path: Path) -> None:
-    fake_python = tmp_path / "fake-python"
-    fake_python.write_text(
-        "#!/usr/bin/env python3\n"
-        "import json,sys,pathlib\n"
+
+def _source_session(key: bytes) -> str:
+    from telethon.crypto import AuthKey
+    from telethon.sessions import StringSession
+
+    session = StringSession()
+    session.set_dc(2, "149.154.167.51", 443)
+    session.auth_key = AuthKey(data=key)
+    return session.save()
+
+
+def _write_pyrogram(path: Path, key: bytes, user_id: int) -> None:
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE sessions (dc_id INTEGER PRIMARY KEY, api_id INTEGER, test_mode INTEGER, "
+        "auth_key BLOB, date INTEGER NOT NULL, user_id INTEGER, is_bot INTEGER)"
+    )
+    conn.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?,?)", (2, 1, 0, key, 0, user_id, 0))
+    conn.commit()
+    conn.close()
+
+
+def _fake_worker(tmp_path: Path, key: bytes) -> Path:
+    """Поддельный процесс-конвертер: пишет Pyrogram-сессию с заданным ключом."""
+    script = tmp_path / "fake-worker.py"
+    script.write_text(
+        "import json,sys,sqlite3\n"
         "payload=json.loads(sys.stdin.read())\n"
-        "pathlib.Path(payload['output']).write_bytes(b'converted')\n"
+        "assert payload['session'] not in ' '.join(sys.argv)\n"
+        "db=sqlite3.connect(payload['output'])\n"
+        "db.execute('CREATE TABLE sessions (dc_id INTEGER PRIMARY KEY, api_id INTEGER, test_mode INTEGER,"
+        " auth_key BLOB, date INTEGER NOT NULL, user_id INTEGER, is_bot INTEGER)')\n"
+        f"db.execute('INSERT INTO sessions VALUES (2,1,0,?,0,?,0)', (bytes.fromhex('{key.hex()}'), payload['user_id']))\n"
+        "db.commit(); db.close()\n"
         "print(json.dumps({'ok': True}))\n",
         encoding="utf-8",
     )
-    fake_python.chmod(0o755)
+    if os.name == "nt":
+        wrapper = tmp_path / "fake-python.cmd"
+        wrapper.write_text(
+            f'@echo off\r\n"{sys.executable}" "{script}" %*\r\n', encoding="utf-8"
+        )
+        return wrapper
+    script.chmod(0o755)
+    return script
+
+
+@posix_only
+def test_worker_bridge_passes_secret_over_stdin_not_argv(tmp_path: Path) -> None:
     output = tmp_path / "account.session"
     result = asyncio.run(convert_telethon_string(
-        fake_python, "1:synthetic-secret", "pyrogram", output, user_id=123456
+        _fake_worker(tmp_path, KEY), _source_session(KEY), "pyrogram", output, user_id=123456
     ))
     assert result == output
-    assert output.read_bytes() == b"converted"
+    assert output.stat().st_size > 0
+
+
+@posix_only
+def test_worker_result_with_foreign_key_is_rejected_and_removed(tmp_path: Path) -> None:
+    output = tmp_path / "account.session"
+    with pytest.raises(TGConvertorError, match="проверку"):
+        asyncio.run(convert_telethon_string(
+            _fake_worker(tmp_path, bytes(reversed(range(256)))),
+            _source_session(KEY), "pyrogram", output, user_id=123456,
+        ))
+    assert not output.exists()
 
 
 def test_converted_archive_contains_manifest_and_sessions(tmp_path: Path) -> None:
@@ -70,14 +127,14 @@ def test_in_process_conversion_maps_kurigram_to_pyrogram_backend(
             "from_format": from_format, "to_format": to_format,
             "backend": backend, "user_id": user_id, "input_type": input_type,
         })
-        Path(output).write_bytes(b"converted")
+        _write_pyrogram(Path(output), KEY, int(user_id))
         return output
 
     module.convert = fake_convert  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "TGConvertor", module)
     output = tmp_path / "account.session"
     result = asyncio.run(convert_telethon_string(
-        None, "1:synthetic-secret", "kurigram", output, user_id=123456
+        None, _source_session(KEY), "kurigram", output, user_id=123456
     ))
     assert result == output
     assert captured["from_format"] == "telethon"

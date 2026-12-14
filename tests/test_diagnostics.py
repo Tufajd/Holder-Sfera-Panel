@@ -296,9 +296,9 @@ def test_alert_error_template_and_no_recursion(db, vault, tmp_path):
     )
     row = db.conn.execute("SELECT * FROM logs ORDER BY id DESC LIMIT 1").fetchone()
     text = service._format(row)
-    assert text and "🔴 Ошибка" in text
-    assert "Что упало:" in text and "Раздел: Очередь задач" in text
-    assert "К чему привязано: job=abc" in text and "Время:" in text
+    assert text and "🔴 <b>Ошибка · Задача</b>" in text
+    assert "PEER_FLOOD" in text
+    assert "Очередь задач · job=abc" in text
 
     log_event(db.conn, "error", "alerts_channel_failed", channel="ntfy")
     row = db.conn.execute("SELECT * FROM logs ORDER BY id DESC LIMIT 1").fetchone()

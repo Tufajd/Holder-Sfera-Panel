@@ -13,13 +13,16 @@ import re
 import shutil
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
 import httpx
 
-from .registry import BY_ID, CONVERTERS, release_candidates
+from . import androidteleporter_adapter, opentele2_adapter
+from .bridge import worker_env
+from .registry import BY_ID, CONVERTERS, WheelArtifact, release_candidates
 from .tgconvertor_adapter import in_process_tgconvertor_version
 
 log = logging.getLogger(__name__)
@@ -27,12 +30,105 @@ COOLDOWN_SECONDS = 3600
 PYPI_JSON = "https://pypi.org/pypi/tgconvertor/0.3.0/json"
 PYPI_PROJECT_JSON = "https://pypi.org/pypi/tgconvertor/json"
 TGCONVERTOR_VERSION = "0.3.0"
-MAX_WHEEL_BYTES = 2 * 1024 * 1024
+MAX_WHEEL_BYTES = 64 * 1024 * 1024
+TG_SMOKE = (
+    "import asyncio; from TGConvertor import __version__, SessionManager, convert; "
+    "m=SessionManager(dc_id=2, auth_key=bytes(range(256)), user_id=123456789); "
+    "s=m.to_telethon_string(); "
+    "g=asyncio.run(convert(s, 'telethon', 'gramjs', input_type='string')); "
+    "assert isinstance(g, str) and len(g) > 32; print(__version__)"
+)
+
+
+@dataclass(frozen=True)
+class InstallPlan:
+    """Что именно ставится в отдельное окружение и как это проверить."""
+
+    pypi_json: str
+    version: str
+    smoke: str
+    success_line: str
+    uses_panel_deps: bool = False
+
+
+INSTALL_PLANS: dict[str, InstallPlan] = {
+    "tgconvertor": InstallPlan(
+        PYPI_JSON, TGCONVERTOR_VERSION, TG_SMOKE, TGCONVERTOR_VERSION,
+    ),
+    "opentele2": InstallPlan(
+        "https://pypi.org/pypi/opentele2/2.0.0/json", "2.0.0",
+        opentele2_adapter.SMOKE, "OK", uses_panel_deps=True,
+    ),
+    "android-teleporter": InstallPlan(
+        "https://pypi.org/pypi/AndroidTelePorter/1.2.1/json", "1.2.1",
+        androidteleporter_adapter.SMOKE, "OK", uses_panel_deps=True,
+    ),
+}
+
+_PLATFORM_TAGS = {
+    ("windows", "amd64"): "win_amd64",
+    ("windows", "x86_64"): "win_amd64",
+    ("windows", "arm64"): "win_arm64",
+    ("darwin", "x86_64"): "macosx_10_12_x86_64",
+    ("darwin", "arm64"): "macosx_11_0_arm64",
+    ("linux", "x86_64"): "manylinux_2_17_x86_64",
+    ("linux", "amd64"): "manylinux_2_17_x86_64",
+    ("linux", "aarch64"): "manylinux_2_17_aarch64",
+    ("linux", "arm64"): "manylinux_2_17_aarch64",
+    ("linux", "armv7l"): "manylinux_2_17_armv7l",
+    ("linux", "i686"): "manylinux_2_12_i686",
+    ("linux", "i386"): "manylinux_2_12_i686",
+}
+
+_MUSL_TAGS = {
+    ("linux", "x86_64"): "musllinux_1_2_x86_64",
+    ("linux", "amd64"): "musllinux_1_2_x86_64",
+    ("linux", "aarch64"): "musllinux_1_2_aarch64",
+    ("linux", "arm64"): "musllinux_1_2_aarch64",
+}
 
 
 def _repo_from_url(url: str) -> str | None:
     match = re.search(r"/repos/([^/]+)/([^/]+)(?:/|$)", url)
     return f"https://github.com/{match.group(1)}/{match.group(2)}" if match else None
+
+
+def _is_termux() -> bool:
+    if os.environ.get("TERMUX_VERSION"):
+        return True
+    return "/com.termux/" in os.environ.get("PREFIX", "")
+
+
+def select_artifact(
+    artifacts: tuple[WheelArtifact, ...],
+    *,
+    system: str | None = None,
+    machine: str | None = None,
+    libc: str | None = None,
+    termux: bool | None = None,
+) -> WheelArtifact | None:
+    """Выбрать разрешённый wheel под текущую платформу (без pip-резолвера)."""
+    if not artifacts:
+        return None
+    if len(artifacts) == 1 and "py3-none-any" in artifacts[0].filename:
+        return artifacts[0]
+    if termux is None:
+        termux = _is_termux()
+    if termux:
+        # Termux не принимает manylinux-колёса; нативная сборка не автоматизирована.
+        return None
+    system = (system or platform.system()).lower()
+    machine = (machine or platform.machine()).lower()
+    libc = (libc if libc is not None else platform.libc_ver()[0]).lower()
+    key = (system, machine)
+    tag = _MUSL_TAGS.get(key) if "musl" in libc else None
+    tag = tag or _PLATFORM_TAGS.get(key)
+    if tag is None:
+        return None
+    for artifact in artifacts:
+        if tag in artifact.filename:
+            return artifact
+    return None
 
 
 def install_capable() -> bool:
@@ -81,19 +177,16 @@ class ConverterManager:
         temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), "utf-8")
         temp.replace(self.state_file)
 
-    def _tgconvertor_python(self) -> Path | None:
-        state = self._states.get("tgconvertor", {})
-        raw = state.get("active_python")
+    def _state_python(self, converter_id: str) -> Path | None:
+        raw = self._states.get(converter_id, {}).get("active_python")
         if not raw:
             return None
         path = Path(str(raw))
         return path if path.is_file() else None
 
     def converter_python(self, converter_id: str) -> Path | None:
-        """Внешний Python изолированного venv; None — использовать встроенный."""
-        if converter_id == "tgconvertor":
-            return self._tgconvertor_python()
-        return None
+        """Внешний Python изолированного venv; None — адаптер не установлен."""
+        return self._state_python(converter_id)
 
     def converter_in_process(self, converter_id: str) -> bool:
         """TGConvertor, вшитый в приложение (Chaquopy), работает без venv."""
@@ -160,11 +253,13 @@ class ConverterManager:
             state = self._states.get(spec.id, {})
             latest = state.get("latest_version")
             installed_version = state.get("installed_version")
-            installed = spec.id == "tgconvertor" and self.converter_available(spec.id)
+            installed = self.converter_available(spec.id)
             if spec.id == "holder-native":
                 installed_version = "Встроен"
             elif spec.id == "tgconvertor":
                 installed_version = bundled_version or (installed_version if installed else None)
+            elif not installed:
+                installed_version = None
             latest_mismatch = bool(latest and spec.pinned_version and str(latest).lstrip("v") != spec.pinned_version)
             rows.append({
                 **spec.public(),
@@ -180,8 +275,12 @@ class ConverterManager:
                 "pypi_version": state.get("pypi_version"),
                 "last_error": state.get("error") or state.get("release_error"),
                 "last_checked": state.get("checked_at"),
-                "can_select": spec.integration == "ready" or (spec.id == "tgconvertor" and installed),
-                "install_supported": spec.id == "tgconvertor" and install_capable(),
+                "can_select": spec.integration == "ready" or installed,
+                "install_supported": (
+                    spec.id in INSTALL_PLANS
+                    and install_capable()
+                    and select_artifact(spec.artifacts) is not None
+                ),
                 "update_action": spec.id != "holder-native",
                 "installing": bool(self._install.get("active") and self._install.get("converter_id") == spec.id),
             })
@@ -203,22 +302,29 @@ class ConverterManager:
             return "installing"
         if converter_id == "holder-native":
             return "built_in"
-        if converter_id == "tgconvertor":
-            if self.converter_available(converter_id):
-                return "installed"
-            return "error" if state.get("error") else "not_installed"
+        if self.converter_available(converter_id):
+            return "installed"
+        if state.get("error"):
+            return "error"
+        if converter_id in INSTALL_PLANS:
+            return "not_installed"
         return "not_integrated"
 
-    def _progress(self, *, stage: str, percent: int, message: str, log_text: str | None = None) -> None:
+    def _progress(
+        self, *, converter_id: str, stage: str, percent: int, message: str,
+        log_text: str | None = None,
+    ) -> None:
         self._install = {
-            "active": True, "converter_id": "tgconvertor", "stage": stage,
+            "active": True, "converter_id": converter_id, "stage": stage,
             "percent": max(0, min(100, int(percent))), "message": message,
             "log": (log_text or "")[-16000:], "updated_at": int(time.time()),
         }
 
-    async def _run(self, *args: str, timeout: float = 300) -> tuple[int, str]:
+    async def _run(self, *args: str, timeout: float = 300,
+                   env: dict[str, str] | None = None) -> tuple[int, str]:
         proc = await asyncio.create_subprocess_exec(
             *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            env=env,
         )
         try:
             output, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
@@ -238,65 +344,83 @@ class ConverterManager:
         return int(proc.returncode or 0), output.decode("utf-8", "replace")[-16000:]
 
     async def install(self, converter_id: str) -> dict[str, Any]:
-        if converter_id != "tgconvertor":
+        plan = INSTALL_PLANS.get(converter_id)
+        if plan is None:
             raise ValueError("Для этого движка установка пока не поддерживается")
         if not install_capable():
             raise ValueError(
                 "В этом окружении нельзя создать отдельный venv. "
-                "Установка TGConvertor доступна в Termux или Linux-сборке панели."
+                "Установка доступна в Termux или Linux-сборке панели."
+            )
+        spec = BY_ID[converter_id]
+        artifact = select_artifact(spec.artifacts)
+        if artifact is None:
+            raise ValueError(
+                f"Для {spec.name} нет проверенного wheel под эту платформу "
+                f"({platform.system()} {platform.machine()}); автоматическая сборка не выполняется."
             )
         async with self._lock:
-            spec = BY_ID[converter_id]
-            active_python = self._tgconvertor_python()
+            active_python = self._state_python(converter_id)
             latest = str(self._states.get(converter_id, {}).get("latest_version") or "").lstrip("v")
-            if latest and latest != TGCONVERTOR_VERSION:
+            if latest and latest != plan.version:
                 raise ValueError(
                     f"Найден релиз {latest}, но его wheel ещё не прошёл проверку и закрепление. "
                     "Текущая версия не будет автоматически заменена."
                 )
-            if active_python and self._states.get(converter_id, {}).get("installed_version") == TGCONVERTOR_VERSION:
+            if active_python and self._states.get(converter_id, {}).get("installed_version") == plan.version:
                 return {"installed": True, "already_installed": True, **self.catalog()}
 
             version_root = self.install_root / "versions"
             version_root.mkdir(parents=True, exist_ok=True)
-            env_dir = version_root / f"tgconvertor-{TGCONVERTOR_VERSION}-{time.time_ns()}"
+            env_dir = version_root / f"{converter_id}-{plan.version}-{time.time_ns()}"
             # pip accepts a wheel filename ending in .whl, not the temporary
             # download suffix. Keep the partial download separate until its hash
             # has been verified, then atomically publish the final wheel.
-            wheel_download_path = self.install_root / f"{spec.wheel_filename}.download"
-            wheel_path = self.install_root / spec.wheel_filename
+            wheel_download_path = self.install_root / f"{artifact.filename}.download"
+            wheel_path = self.install_root / artifact.filename
             log_parts: list[str] = []
-            self._progress(stage="preparing", percent=5, message="Подготовка изолированного окружения")
+            label = spec.name
+            self._progress(
+                converter_id=converter_id, stage="preparing", percent=5,
+                message=f"Подготовка изолированного окружения {label}",
+            )
             try:
-                if not spec.wheel_filename or not spec.wheel_sha256:
-                    raise RuntimeError("Для пакета не закреплены имя wheel и SHA-256")
-                self._progress(stage="metadata", percent=12, message="Проверка метаданных PyPI")
+                self._progress(
+                    converter_id=converter_id, stage="metadata", percent=12,
+                    message="Проверка метаданных PyPI",
+                )
                 async with httpx.AsyncClient(timeout=httpx.Timeout(25.0), follow_redirects=False) as client:
-                    response = await client.get(PYPI_JSON, headers={"Accept": "application/json"})
+                    response = await client.get(plan.pypi_json, headers={"Accept": "application/json"})
                     response.raise_for_status()
                     metadata = response.json()
                     files = metadata.get("urls", [])
-                    wheel = next((x for x in files if x.get("filename") == spec.wheel_filename), None)
+                    wheel = next((x for x in files if x.get("filename") == artifact.filename), None)
                     if not wheel:
                         raise RuntimeError("Закреплённый wheel отсутствует в метаданных PyPI")
                     digest = str(wheel.get("digests", {}).get("sha256", "")).lower()
-                    if digest != spec.wheel_sha256:
+                    if digest != artifact.sha256:
                         raise RuntimeError("SHA-256 PyPI не совпадает с закреплённым значением")
                     size = int(wheel.get("size", 0))
                     if size <= 0 or size > MAX_WHEEL_BYTES:
                         raise RuntimeError("Размер wheel выходит за допустимый предел")
-                    self._progress(stage="download", percent=25, message="Загрузка проверенного wheel")
+                    self._progress(
+                        converter_id=converter_id, stage="download", percent=25,
+                        message="Загрузка проверенного wheel",
+                    )
                     download = await client.get(str(wheel.get("url")), headers={"Accept": "application/octet-stream"})
                     download.raise_for_status()
                     blob = download.content
                 if len(blob) > MAX_WHEEL_BYTES:
                     raise RuntimeError("Загруженный wheel превышает лимит размера")
                 actual = hashlib.sha256(blob).hexdigest()
-                if actual != spec.wheel_sha256:
+                if actual != artifact.sha256:
                     raise RuntimeError("SHA-256 загруженного wheel не совпадает")
                 wheel_download_path.write_bytes(blob)
                 wheel_download_path.replace(wheel_path)
-                self._progress(stage="venv", percent=40, message="Создание отдельного Python-окружения")
+                self._progress(
+                    converter_id=converter_id, stage="venv", percent=40,
+                    message="Создание отдельного Python-окружения",
+                )
                 code, output = await self._run(sys.executable, "-m", "venv", str(env_dir), timeout=120)
                 log_parts.append(output)
                 if code != 0:
@@ -304,7 +428,10 @@ class ConverterManager:
                 python = env_dir / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
                 if not python.is_file():
                     raise RuntimeError("В созданном venv не найден Python")
-                self._progress(stage="install", percent=65, message="Установка wheel без изменения зависимостей панели")
+                self._progress(
+                    converter_id=converter_id, stage="install", percent=65,
+                    message="Установка wheel без изменения зависимостей панели",
+                )
                 code, output = await self._run(
                     str(python), "-m", "pip", "install", "--disable-pip-version-check",
                     "--no-index", "--no-deps", str(wheel_path), timeout=180,
@@ -312,22 +439,19 @@ class ConverterManager:
                 log_parts.append(output)
                 if code != 0:
                     raise RuntimeError("Установка wheel завершилась ошибкой: " + output[-5000:])
-                self._progress(stage="smoke_test", percent=88, message="Проверка импорта и версии адаптера")
-                smoke_code = (
-                    "import asyncio; from TGConvertor import __version__, SessionManager, convert; "
-                    "m=SessionManager(dc_id=2, auth_key=bytes(range(256)), user_id=123456789); "
-                    "s=m.to_telethon_string(); "
-                    "g=asyncio.run(convert(s, 'telethon', 'gramjs', input_type='string')); "
-                    "assert isinstance(g, str) and len(g) > 32; print(__version__)"
+                self._progress(
+                    converter_id=converter_id, stage="smoke_test", percent=88,
+                    message="Проверка импорта и версии адаптера",
                 )
-                code, output = await self._run(str(python), "-c", smoke_code, timeout=30)
+                env = worker_env() if plan.uses_panel_deps else None
+                code, output = await self._run(str(python), "-c", plan.smoke, timeout=60, env=env)
                 log_parts.append(output)
-                if code != 0 or output.strip().splitlines()[-1:] != [TGCONVERTOR_VERSION]:
-                    raise RuntimeError("Smoke-test TGConvertor не пройден: " + output[-3000:])
+                if code != 0 or output.strip().splitlines()[-1:] != [plan.success_line]:
+                    raise RuntimeError(f"Smoke-test {label} не пройден: " + output[-3000:])
                 previous = self._states.get(converter_id, {}).get("active_python")
                 self._states[converter_id] = {
                     **self._states.get(converter_id, {}),
-                    "installed_version": TGCONVERTOR_VERSION,
+                    "installed_version": plan.version,
                     "active_python": str(python),
                     "previous_python": previous,
                     "error": None,
@@ -337,7 +461,7 @@ class ConverterManager:
                 self._save()
                 self._install = {"active": False, "converter_id": converter_id,
                                  "stage": "completed", "percent": 100,
-                                 "message": "TGConvertor установлен и прошёл smoke-test",
+                                 "message": f"{label} установлен и прошёл smoke-test",
                                  "log": "\n".join(log_parts)[-16000:], "updated_at": int(time.time())}
                 return {"installed": True, **self.catalog()}
             except asyncio.CancelledError:
@@ -442,9 +566,7 @@ class ConverterManager:
         spec = BY_ID.get(converter_id)
         if spec is None:
             raise ValueError("Неизвестный конвертор")
-        available = spec.integration == "ready" or (
-            converter_id == "tgconvertor" and self.converter_available(converter_id)
-        )
+        available = spec.integration == "ready" or self.converter_available(converter_id)
         if not available:
             raise RuntimeError("Адаптер ещё не установлен или не подключён")
         self._selected = converter_id

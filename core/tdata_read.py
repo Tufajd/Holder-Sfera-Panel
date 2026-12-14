@@ -111,6 +111,27 @@ class _Reader:
         return self._pos >= len(self._data)
 
 
+def read_tdata_dir(
+    tdata: Path, passcode: str = "", limits: TdataLimits | None = None
+) -> list[TdataSession]:
+    """Прочитать уже распакованный каталог `tdata`."""
+    return _sessions_from_tdata(Path(tdata), passcode, limits or DEFAULT_LIMITS)
+
+
+def extract_tdata_archive(
+    archive: Path, target: Path, limits: TdataLimits | None = None
+) -> Path:
+    """Безопасно распаковать архив и вернуть каталог с `key_datas`."""
+    policy = limits or DEFAULT_LIMITS
+    target = Path(target)
+    target.mkdir(parents=True, exist_ok=True)
+    _extract(Path(archive), target, policy)
+    tdata = _find_tdata(target)
+    if tdata is None:
+        raise TDataConversionError("MISSING_TDATA_FILES")
+    return tdata
+
+
 def read_tdata_sessions(
     archive: Path,
     workdir: Path,
