@@ -1829,6 +1829,22 @@ def test_settings_tabs_group_panels(client):
     assert "Интерфейсы и маршрут" in page
 
 
+def test_settings_has_animated_themes_and_custom_editor(client):
+    login(client)
+
+    page = client.get("/settings").text
+
+    for name in ("aurora", "ember", "ocean", "nebula"):
+        assert f'data-theme-set="{name}"' in page
+    for marker in ('id="custom-theme"', 'id="ct-bg"', 'id="ct-panel"', 'id="ct-accent"',
+                   'id="ct-effect"', 'id="ct-strength"', 'id="ct-speed"', 'id="ct-radius"',
+                   'id="ct-scale"', 'id="ct-image"', 'id="ct-image-file"', 'id="ct-apply"'):
+        assert marker in page
+    for effect in ("aurora", "waves", "stars", "grid", "embers", "rain"):
+        assert f'value="{effect}"' in page
+    assert 'id="bg-fx"' in page  # слои фоновых эффектов на каждой странице
+
+
 def test_delete_wipes_profile_and_keeps_only_tombstone(db, vault):
     account_id = repo.create_account(db, "+79990000803")
     repo.mark_ready(

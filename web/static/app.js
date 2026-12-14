@@ -1485,6 +1485,15 @@
     '--hover', '--glass', '--tag', '--ok', '--warn', '--err', '--orange', '--scrim', '--sheen',
     '--glow-1', '--glow-2', '--glow-3', '--grad', '--shadow-sm', '--shadow-md', '--shadow-lg',
     '--primary', '--surface', '--background'];
+  var CUSTOM_KEY = 'holder.custom';
+  var CUSTOM_DEFAULTS = {
+    mode: 'dark', bg: '#0b0e14', panel: '#121826', accent: '#6aa8ff',
+    effect: 'none', strength: 70, speed: 100, radius: 100, scale: 100, image: ''
+  };
+  var FX_EFFECTS = ['aurora', 'waves', 'stars', 'grid', 'embers', 'rain'];
+  var CUSTOM_VARS = ['--c-bg', '--c-panel', '--c-accent', '--c-on', '--custom-bg', '--fx-strength', '--fx-glow',
+    '--fx-dur-slow', '--fx-dur-mid', '--fx-dur-fast', '--fx-a', '--fx-b', '--fx-c',
+    '--r-xs', '--r-sm', '--r-md', '--r-lg', '--r-xl'];
   var mcuLoading = null;
 
   function store(key, value) {
@@ -1500,8 +1509,202 @@
   function clearInline() {
     var root = document.documentElement;
     PALETTE_VARS.forEach(function (name) { root.style.removeProperty(name); });
+    CUSTOM_VARS.forEach(function (name) { root.style.removeProperty(name); });
     root.style.removeProperty('color-scheme');
+    root.style.removeProperty('font-size');
+    root.removeAttribute('data-mode');
+    FX_EFFECTS.forEach(function (fx) { root.classList.remove('fx-' + fx); });
+    root.classList.remove('has-bg-image');
   }
+
+  /* ---------- своя тема: палитра, фон, эффект, углы, масштаб ---------- */
+  function loadCustom() {
+    try {
+      var raw = JSON.parse(load_(CUSTOM_KEY) || 'null');
+      if (raw && typeof raw === 'object') { return Object.assign({}, CUSTOM_DEFAULTS, raw); }
+    } catch (e) { /* битое значение — берём значения по умолчанию */ }
+    return Object.assign({}, CUSTOM_DEFAULTS);
+  }
+
+  function pickOnColor(hex) {
+    var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if (!m) { return '#081020'; }
+    var n = parseInt(m[1], 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    var lin = function (v) { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    var lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    return lum > 0.179 ? '#081020' : '#ffffff';
+  }
+
+  function cssUrl(image) {
+    return 'url("' + String(image).replace(/\\/g, '%5C').replace(/"/g, '%22').replace(/[\r\n]/g, '') + '")';
+  }
+
+  function buildCustomVars(c) {
+    var speed = Math.max(0.3, (Number(c.speed) || 100) / 100);
+    var strength = Math.max(10, Math.min(100, Number(c.strength) || 70));
+    var radius = Math.max(0, Number(c.radius));
+    var r = (Number.isFinite(radius) ? radius : 100) / 100;
+    var vars = {
+      '--c-bg': c.bg, '--c-panel': c.panel, '--c-accent': c.accent, '--c-on': pickOnColor(c.accent),
+      '--fx-a': c.accent, '--fx-b': c.accent, '--fx-c': c.accent,
+      '--fx-strength': (strength / 100).toFixed(2),
+      '--fx-glow': Math.round(strength * 0.16) + '%',
+      '--fx-dur-slow': (24 / speed).toFixed(1) + 's',
+      '--fx-dur-mid': (12 / speed).toFixed(1) + 's',
+      '--fx-dur-fast': (6 / speed).toFixed(1) + 's',
+      '--r-xs': Math.round(10 * r) + 'px',
+      '--r-sm': Math.round(14 * r) + 'px',
+      '--r-md': Math.round(18 * r) + 'px',
+      '--r-lg': Math.round(24 * r) + 'px',
+      '--r-xl': Math.round(30 * r) + 'px'
+    };
+    if (c.image) { vars['--custom-bg'] = cssUrl(c.image); }
+    return vars;
+  }
+
+  function syncCustomControls(c) {
+    if (!document.getElementById('custom-theme')) { return; }
+    var setVal = function (id, value) { var el = document.getElementById(id); if (el && el.value !== String(value)) { el.value = value; } };
+    setVal('ct-bg', c.bg); setVal('ct-panel', c.panel); setVal('ct-accent', c.accent);
+    setVal('ct-effect', c.effect); setVal('ct-strength', c.strength);
+    setVal('ct-speed', c.speed); setVal('ct-radius', c.radius); setVal('ct-scale', c.scale);
+    var imageEl = document.getElementById('ct-image');
+    if (imageEl) {
+      var isData = String(c.image || '').indexOf('data:') === 0;
+      imageEl.value = isData ? '' : (c.image || '');
+      imageEl.setAttribute('placeholder', isData ? 'загруженный файл сохранён' : 'https://… или загрузите файл');
+    }
+    var out = function (key, text) { var el = document.getElementById('ct-' + key + '-out'); if (el) { el.textContent = text; } };
+    out('strength', c.strength + '%');
+    out('speed', (Number(c.speed) / 100).toFixed(1).replace(/\.0$/, '') + 'x');
+    out('radius', c.radius + '%');
+    out('scale', Number(c.scale) === 100 ? 'авто' : c.scale + '%');
+    $$('[data-ct-mode]').forEach(function (btn) {
+      var on = btn.getAttribute('data-ct-mode') === (c.mode === 'light' ? 'light' : 'dark');
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  function readCustomControls() {
+    var base = loadCustom();
+    var val = function (id, fallback) { var el = document.getElementById(id); return el ? el.value : fallback; };
+    var num = function (id, fallback) {
+      var n = parseInt(val(id, ''), 10);
+      return Number.isFinite(n) ? n : fallback;
+    };
+    var url = String(val('ct-image', base.image) || '').trim();
+    var image = url || (String(base.image || '').indexOf('data:') === 0 ? base.image : '');
+    return {
+      mode: base.mode === 'light' ? 'light' : 'dark',
+      bg: val('ct-bg', base.bg) || base.bg,
+      panel: val('ct-panel', base.panel) || base.panel,
+      accent: val('ct-accent', base.accent) || base.accent,
+      effect: val('ct-effect', base.effect) || 'none',
+      strength: num('ct-strength', base.strength),
+      speed: num('ct-speed', base.speed),
+      radius: num('ct-radius', base.radius),
+      scale: num('ct-scale', base.scale),
+      image: image
+    };
+  }
+
+  function applyCustomTheme(c, save) {
+    c = Object.assign({}, CUSTOM_DEFAULTS, c || {});
+    var root = document.documentElement;
+    if (save) { themeFade(); }
+    clearInline();
+    root.setAttribute('data-theme', 'custom');
+    root.setAttribute('data-mode', c.mode === 'light' ? 'light' : 'dark');
+    var vars = buildCustomVars(c);
+    Object.keys(vars).forEach(function (k) { root.style.setProperty(k, vars[k]); });
+    var classes = [];
+    if (c.effect && c.effect !== 'none' && FX_EFFECTS.indexOf(c.effect) !== -1) { classes.push('fx-' + c.effect); }
+    if (c.image) { classes.push('has-bg-image'); }
+    classes.forEach(function (cl) { root.classList.add(cl); });
+    if (c.scale && Number(c.scale) !== 100) { root.style.fontSize = Number(c.scale) + '%'; }
+    if (save) {
+      store(CUSTOM_KEY, JSON.stringify(Object.assign({}, c, {
+        _vars: vars, _classes: classes,
+        _font: (c.scale && Number(c.scale) !== 100) ? Number(c.scale) + '%' : ''
+      })));
+      store(THEME_KEY, 'custom');
+      store(PAL_KEY, null);
+    }
+    markTheme();
+    syncCustomControls(c);
+    syncThemeColor();
+  }
+
+  function applyCustomFromControls() {
+    var c = readCustomControls();
+    applyCustomTheme(c, true);
+    var note = document.getElementById('ct-note');
+    if (note) { note.textContent = 'Своя тема сохранена в этом браузере.'; }
+  }
+
+  function initCustomTheme() {
+    if (!document.getElementById('custom-theme')) { return; }
+    syncCustomControls(loadCustom());
+  }
+
+  document.addEventListener('input', function (event) {
+    var id = event.target && event.target.id;
+    if (['ct-bg', 'ct-panel', 'ct-accent', 'ct-strength', 'ct-speed', 'ct-radius', 'ct-scale'].indexOf(id) !== -1) {
+      applyCustomFromControls();
+    }
+  });
+  document.addEventListener('change', function (event) {
+    var target = event.target;
+    if (!target) { return; }
+    if (['ct-bg', 'ct-panel', 'ct-accent', 'ct-effect', 'ct-image', 'ct-strength', 'ct-speed', 'ct-radius', 'ct-scale'].indexOf(target.id) !== -1) {
+      applyCustomFromControls();
+      return;
+    }
+    if (target.id !== 'ct-image-file') { return; }
+    var file = target.files && target.files[0];
+    if (!file) { return; }
+    if (file.size > 2 * 1024 * 1024) {
+      toast('Файл больше 2 МБ — не сохранится в памяти браузера', 'error');
+      target.value = '';
+      return;
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+      var c = readCustomControls();
+      c.image = String(reader.result || '');
+      applyCustomTheme(c, true);
+      var note = document.getElementById('ct-note');
+      if (note) { note.textContent = 'Картинка загружена и сохранена в браузере.'; }
+    };
+    reader.onerror = function () { toast('Не удалось прочитать файл', 'error'); };
+    reader.readAsDataURL(file);
+    target.value = '';
+  });
+  document.addEventListener('click', function (event) {
+    var target = event.target;
+    if (!target || !target.closest) { return; }
+    var modeBtn = target.closest('[data-ct-mode]');
+    if (modeBtn) {
+      var c = readCustomControls();
+      c.mode = modeBtn.getAttribute('data-ct-mode') === 'light' ? 'light' : 'dark';
+      applyCustomTheme(c, true);
+      return;
+    }
+    if (target.closest('#ct-image-clear')) {
+      var clear = readCustomControls();
+      clear.image = '';
+      applyCustomTheme(clear, true);
+      return;
+    }
+    if (target.closest('#ct-reset')) {
+      store(CUSTOM_KEY, null);
+      applyPreset('dark');
+      syncCustomControls(loadCustom());
+      var note = document.getElementById('ct-note');
+      if (note) { note.textContent = 'Своя тема сброшена.'; }
+    }
+  });
 
   function markTheme() {
     var current = load_(THEME_KEY) || 'system';
@@ -1537,6 +1740,13 @@
   }
 
   function applyPreset(name) {
+    if (name === 'custom') {
+      var custom = readCustomControls();
+      applyCustomTheme(custom, true);
+      var note = document.getElementById('ct-note');
+      if (note) { note.textContent = 'Своя тема применена и сохранена в этом браузере.'; }
+      return;
+    }
     themeFade();
     clearInline();
     var root = document.documentElement;
@@ -2784,6 +2994,7 @@
     stagger();
     applyNotices();
     initSettingsTabs();
+    initCustomTheme();
     document.dispatchEvent(new Event('holder:page-init'));
   }
 
@@ -2792,6 +3003,9 @@
     if ((load_(THEME_KEY) || '') === 'seed' && load_(SEED_KEY)) {
       // Пересобираем seed-палитру, чтобы подтянуть новые токены (свечение, тени, scrim).
       applySeed(load_(SEED_KEY), load_(MODE_KEY) || 'dark');
+    }
+    if ((load_(THEME_KEY) || '') === 'custom') {
+      applyCustomTheme(loadCustom(), false);
     }
     syncNav(currentPage());
     moveInk(false);

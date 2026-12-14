@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="/static/icon-180.png?v={{ asset_v('icon-180.png') }}">
 <title>{% block title %}Holder Sfera{% endblock %}</title>
 <script>(function(){try{if(sessionStorage.getItem('holder.enter')==='1'){sessionStorage.removeItem('holder.enter');document.documentElement.classList.add('enter-dash');}}catch(e){}})();</script>
-<script>(function(){try{var d=document.documentElement,t=localStorage.getItem('holder.theme');if(t&&t!=='system'){d.setAttribute('data-theme',t);if(t==='seed'){var v=JSON.parse(localStorage.getItem('holder.palette')||'{}');for(var k in v){d.style.setProperty(k,v[k]);}}}}catch(e){}})();</script>
+<script>(function(){try{var d=document.documentElement,t=localStorage.getItem('holder.theme');if(t&&t!=='system'){d.setAttribute('data-theme',t);if(t==='seed'){var v=JSON.parse(localStorage.getItem('holder.palette')||'{}');for(var k in v){d.style.setProperty(k,v[k]);}}if(t==='custom'){var c=JSON.parse(localStorage.getItem('holder.custom')||'{}');if(c.mode){d.setAttribute('data-mode',c.mode);}if(c._vars){for(var k2 in c._vars){d.style.setProperty(k2,c._vars[k2]);}}if(c._classes){for(var i=0;i<c._classes.length;i++){d.classList.add(c._classes[i]);}}if(c._font){d.style.fontSize=c._font;}}}}catch(e){}})();</script>
 <link rel="stylesheet" href="/static/style.css?v={{ asset_v('style.css') }}">
 <link rel="stylesheet" href="/static/mobile.css?v={{ asset_v('mobile.css') }}">
 <script>(function(){try{var d=document.documentElement,f=localStorage.getItem('holder.lite');var coarse=window.matchMedia&&window.matchMedia('(pointer:coarse)').matches;var weak=(navigator.deviceMemory&&navigator.deviceMemory<=2)||(navigator.hardwareConcurrency&&navigator.hardwareConcurrency<=2);if(f==='1'||(f!=='0'&&weak&&coarse)){d.classList.add('lite');}}catch(e){}})();</script>
@@ -24,6 +24,7 @@
 <script src="/static/mobile.js?v={{ asset_v('mobile.js') }}" defer></script>
 </head>
 <body class="app page-{{ page }}" data-layout="app" data-page="{{ page }}" data-role="{{ 'admin' if viewer_admin else 'guest' }}" data-caps='{{ guest_policy|tojson }}'>
+<div id="bg-fx" aria-hidden="true"><span></span><span></span><span></span></div>
 <div id="push-layer" aria-live="polite"></div>
 <header class="top">
   <a class="brand" href="/" aria-label="Holder Sfera">

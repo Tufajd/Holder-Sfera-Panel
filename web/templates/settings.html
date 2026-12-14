@@ -38,6 +38,13 @@
     <button type="button" class="swatch" data-theme-set="peach"><span class="sw" style="background:linear-gradient(135deg,#fdf2ec 0 55%,#df6a33 55% 100%)"></span><span class="sw-name">Персик</span></button>
     <button type="button" class="swatch" data-theme-set="sky"><span class="sw" style="background:linear-gradient(135deg,#eef5fd 0 55%,#2a7fd9 55% 100%)"></span><span class="sw-name">Небо</span></button>
   </div>
+  <h2 class="sub">Анимированные темы</h2>
+  <div class="swatches" role="group" aria-label="Анимированные темы">
+    <button type="button" class="swatch" data-theme-set="aurora"><span class="sw" style="background:linear-gradient(135deg,#051318 0 42%,#2dd4bf 42% 70%,#818cf8 70% 100%)"></span><span class="sw-name">Аврора</span></button>
+    <button type="button" class="swatch" data-theme-set="ember"><span class="sw" style="background:linear-gradient(135deg,#120b08 0 42%,#f97316 42% 70%,#fbbf24 70% 100%)"></span><span class="sw-name">Угли</span></button>
+    <button type="button" class="swatch" data-theme-set="ocean"><span class="sw" style="background:linear-gradient(135deg,#04101f 0 42%,#0ea5e9 42% 70%,#22d3ee 70% 100%)"></span><span class="sw-name">Океан</span></button>
+    <button type="button" class="swatch" data-theme-set="nebula"><span class="sw" style="background:linear-gradient(135deg,#0b0717 0 42%,#a855f7 42% 70%,#ec4899 70% 100%)"></span><span class="sw-name">Небула</span></button>
+  </div>
   <h2 class="sub">Material You: тема из любого цвета</h2>
   <div class="seedrow">
     <input type="color" id="seed-color" value="#3390ec" aria-label="Основной цвет темы">
@@ -46,6 +53,59 @@
       <button type="button" class="seg-btn" data-seed-mode="light">Светлая</button>
     </div>
     <span class="muted small">Палитра строится по цвету и применяется без перезагрузки.</span>
+  </div>
+  <h2 class="sub" id="own-theme">Своя тема</h2>
+  <p class="muted small">Соберите палитру и фон под себя: цвета, картинка, анимированный эффект, углы и масштаб. Всё хранится в этом браузере и применяется сразу.</p>
+  <div class="custom-theme" id="custom-theme" data-custom-theme>
+    <div class="custom-grid">
+      <label>Фон <input type="color" id="ct-bg" value="#0b0e14"></label>
+      <label>Панели <input type="color" id="ct-panel" value="#121826"></label>
+      <label>Акцент <input type="color" id="ct-accent" value="#6aa8ff"></label>
+      <div class="custom-field"><span>Режим текста</span>
+        <div class="seg" role="group" aria-label="Тёмный или светлый текст">
+          <button type="button" class="seg-btn" data-ct-mode="dark">Тёмный</button>
+          <button type="button" class="seg-btn" data-ct-mode="light">Светлый</button>
+        </div>
+      </div>
+      <label>Эффект фона
+        <select id="ct-effect">
+          <option value="none">без эффекта</option>
+          <option value="aurora">сияние (аврора)</option>
+          <option value="waves">волны</option>
+          <option value="stars">звёзды</option>
+          <option value="grid">неоновая сетка</option>
+          <option value="embers">искры</option>
+          <option value="rain">дождь</option>
+        </select>
+      </label>
+      <label>Сила эффекта
+        <input type="range" id="ct-strength" min="10" max="100" step="5" value="70">
+        <output for="ct-strength" id="ct-strength-out" class="muted small">70%</output>
+      </label>
+      <label>Скорость
+        <input type="range" id="ct-speed" min="30" max="200" step="10" value="100">
+        <output for="ct-speed" id="ct-speed-out" class="muted small">1x</output>
+      </label>
+      <label>Углы
+        <input type="range" id="ct-radius" min="0" max="200" step="10" value="100">
+        <output for="ct-radius" id="ct-radius-out" class="muted small">100%</output>
+      </label>
+      <label>Масштаб интерфейса
+        <input type="range" id="ct-scale" min="85" max="120" step="5" value="100">
+        <output for="ct-scale" id="ct-scale-out" class="muted small">авто</output>
+      </label>
+    </div>
+    <label class="custom-image">Картинка фона (URL)
+      <input type="url" id="ct-image" placeholder="https://… или загрузите файл" autocomplete="off" spellcheck="false">
+    </label>
+    <div class="actions">
+      <label class="button secondary mini" for="ct-image-file">Загрузить файл</label>
+      <input type="file" id="ct-image-file" accept="image/*" hidden>
+      <button type="button" class="secondary mini" id="ct-image-clear">Убрать картинку</button>
+      <button type="button" class="mini" id="ct-apply" data-theme-set="custom">Применить свою тему</button>
+      <button type="button" class="link" id="ct-reset">Сбросить</button>
+    </div>
+    <p class="muted small" id="ct-note" role="status"></p>
   </div>
 </section>
 </div>
