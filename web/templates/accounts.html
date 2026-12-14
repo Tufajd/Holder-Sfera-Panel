@@ -78,7 +78,7 @@
   {% endif %}
 
   {% if accounts and view_mode == 'cards' %}
-  <ul class="cards">
+  <ul class="cards" data-stagger>
     {% for c in cards %}
     <li>
       <a class="acard" href="/accounts/{{ c.id }}"{% if c.color %} style="--c: {{ c.color }}"{% endif %}>
@@ -111,7 +111,7 @@
     {% if selected %}<input type="hidden" name="folder" value="{{ selected }}">{% endif %}
     {% if state_filter %}<input type="hidden" name="status" value="{{ state_filter }}">{% endif %}
     {% if sort != 'status' %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
-    <ul class="list">
+    <ul class="list" data-stagger>
       {% for a in accounts %}
       {% set real_name = ((a.first_name or "") ~ " " ~ (a.last_name or ""))|trim %}
       <li class="acc"{% if a.custom_color %} style="border-left: 4px solid {{ a.custom_color }}"{% endif %}>

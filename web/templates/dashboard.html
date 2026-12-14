@@ -11,7 +11,7 @@
 </div>
 {% endif %}
 
-<div class="grid" data-live="cards">
+<div class="grid" data-live="cards" data-stagger>
   <a class="card glass state-tile {{ problems.severity }}" href="/diagnostics" data-live="problems" aria-label="{{ problems.label }}">
     <div class="k">Состояние</div>
     <div class="v {{ 'ok' if problems.severity == 'ok' else ('warn' if problems.severity == 'warning' else 'error') }}">{{ problems.label }}</div>
@@ -72,7 +72,7 @@
 <h2>Состояние фермы</h2>
 <div class="glass heat-box" data-live="heat">
   {% if heat %}
-  <div class="heat" role="list">
+  <div class="heat" role="list" data-stagger>
     {% for c in heat %}{% if c.kind == 'next' %}<a class="cell next" role="listitem" href="/accounts" data-tip="{{ c.tip }}" aria-label="{{ c.tip }}">+{{ c.rest }}</a>{% else %}<a class="cell lvl-{{ c.level }}{% if c.quarantine %} q{% endif %}" role="listitem" href="/accounts/{{ c.id }}" data-tip="{{ c.tip }}" aria-label="{{ c.tip|replace('\n', ', ') }}"></a>{% endif %}{% endfor %}
   </div>
   <p class="legend small muted">
@@ -91,7 +91,7 @@
 <h2>Требуют внимания{% if attention_total %} · {{ attention_total }}{% endif %}</h2>
 <div data-live="accounts">
 {% if attention %}
-<ul class="list">
+<ul class="list" data-stagger>
   {% for a in attention %}
   {% set real_name = ((a.first_name or "") ~ " " ~ (a.last_name or ""))|trim %}
   {% set st = states[a.id] %}
