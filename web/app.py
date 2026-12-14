@@ -546,22 +546,34 @@ def _identify(request: Request) -> None:
     request.state.device_id = registry.identify(request.cookies.get(device_repo.COOKIE))
 
 
-def _device_cookie(request: Request, response: Response) -> Response:
-    """Выдать cookie новому устройству и отметить активность известного."""
+def _noise(path: str) -> bool:
+    """Служебные запросы браузера: иконка, статика, проверка живости."""
+    return path == "/healthz" or path == "/favicon.ico" or path.startswith("/static/")
+
+
+def _wants_device(request: Request) -> bool:
+    """Новое устройство заводим только там, где оно что-то значит.
+
+    Экран входа и иконка браузера не порождают записи: браузер, который ещё
+    не принял cookie, иначе оставлял бы по строке на каждый показ формы.
+    Вход по токену (POST) устройство создаёт — иначе пропал бы счётчик входов.
+    """
+    path = request.url.path
+    if path == "/login":
+        return request.method == "POST"
+    return not _noise(path)
+
+
+def _ensure_device(request: Request) -> None:
+    """Завести устройство до обработчика: главный выбирается внутри него."""
     registry = request.app.state.deps.devices
-    if registry is None:
-        return response
-    device_id = getattr(request.state, "device_id", None)
-    if device_id:
-        registry.record(
-            device_id,
-            ip=client_ip(request),
-            ua=request.headers.get("user-agent", ""),
-            path=request.url.path,
-        )
-        return response
+    if registry is None or getattr(request.state, "device_id", None):
+        return
+    if not _wants_device(request):
+        return
     device_id, value = registry.new_cookie()
     request.state.device_id = device_id
+    request.state.new_device_cookie = value
     registry.record(
         device_id,
         ip=client_ip(request),
@@ -569,9 +581,27 @@ def _device_cookie(request: Request, response: Response) -> Response:
         path=request.url.path,
         force=True,
     )
-    response.set_cookie(
-        device_repo.COOKIE, value, max_age=365 * 24 * 3600, **cookie_flags(request)
-    )
+
+
+def _device_cookie(request: Request, response: Response) -> Response:
+    """Выдать cookie новому устройству и отметить активность известного."""
+    registry = request.app.state.deps.devices
+    if registry is None:
+        return response
+    issued = getattr(request.state, "new_device_cookie", None)
+    if issued:
+        response.set_cookie(
+            device_repo.COOKIE, issued, max_age=365 * 24 * 3600, **cookie_flags(request)
+        )
+        return response
+    device_id = getattr(request.state, "device_id", None)
+    if device_id and not _noise(request.url.path):
+        registry.record(
+            device_id,
+            ip=client_ip(request),
+            ua=request.headers.get("user-agent", ""),
+            path=request.url.path,
+        )
     return response
 
 
@@ -603,6 +633,7 @@ async def _guard(request: Request, call_next) -> Response:
     maintenance.enter()
     try:
         _identify(request)
+        _ensure_device(request)
         return _harden(request, _device_cookie(request, await _checked(request, call_next)))
     finally:
         await maintenance.leave()

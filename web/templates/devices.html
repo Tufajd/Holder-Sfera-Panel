@@ -16,8 +16,10 @@
       {% if d.meta_line %} · {{ d.meta_line }}{% endif %}
     </p>
   </div>
-  <span class="role-chip {{ d.role }}">{{ d.role_title }}</span>
-  <span class="dev-ip">{{ d.ip or 'адрес неизвестен' }}</span>
+  <div class="dev-side">
+    <span class="role-chip {{ d.role }}">{{ d.role_title }}</span>
+    <span class="dev-ip">{{ d.ip or 'адрес неизвестен' }}</span>
+  </div>
   <div class="dev-actions">
     {% if d.blocked %}
     <button type="button" class="mini" data-dev-act="unblock">Разблокировать</button>

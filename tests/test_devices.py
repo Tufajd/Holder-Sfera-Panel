@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 
 import pytest
@@ -180,6 +181,42 @@ def test_first_login_becomes_owner_and_page_renders(panel):
 
     board = owner.get("/", headers={"Accept": "text/html"})
     assert 'data-page="devices"' in board.text
+
+
+def test_devices_page_keeps_capsule_next_to_address(panel):
+    """Капсула роли и адрес — одна группа у правого края строки."""
+    owner = panel("192.168.10.10")
+    _login(owner)
+
+    page = owner.get("/devices", headers={"Accept": "text/html"})
+
+    assert page.status_code == 200
+    side = re.search(
+        r'<div class="dev-side">\s*'
+        r'<span class="role-chip (owner|admin|guest|blocked)">[^<]*</span>\s*'
+        r'<span class="dev-ip">[^<]*</span>\s*</div>',
+        page.text,
+    )
+    assert side is not None
+    assert "role-chip owner" in side.group(0)
+
+
+def test_login_screen_and_icons_do_not_create_devices(panel, db):
+    """Экран входа и служебные файлы не плодят пустые записи устройств."""
+    fresh = panel("10.1.2.3")
+
+    fresh.get("/login")
+    fresh.get("/favicon.ico")
+    fresh.get("/healthz")
+
+    assert fresh.cookies.get(repo.COOKIE) is None
+    assert repo.list_devices(db.conn) == []
+
+    _login(fresh)
+
+    devices = repo.list_devices(db.conn)
+    assert len(devices) == 1
+    assert devices[0].login_count == 1
 
 
 def test_scripted_token_login_does_not_take_ownership(panel, db):

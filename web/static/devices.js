@@ -93,8 +93,10 @@
     body.appendChild(meta);
     node.appendChild(body);
 
-    node.appendChild(el('span', 'role-chip ' + device.role, device.role_title));
-    node.appendChild(el('span', 'dev-ip', device.ip || 'адрес неизвестен'));
+    var side = el('div', 'dev-side');
+    side.appendChild(el('span', 'role-chip ' + device.role, device.role_title));
+    side.appendChild(el('span', 'dev-ip', device.ip || 'адрес неизвестен'));
+    node.appendChild(side);
 
     var actions = el('div', 'dev-actions');
     if (device.blocked) {

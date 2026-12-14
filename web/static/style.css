@@ -1157,9 +1157,9 @@ body.leaving.login-body::after{opacity:0;transition:opacity .5s var(--ease)}
 }
 .dev-list{display:grid;gap:8px}
 .dev-row{
-  display:grid;grid-template-columns:10px minmax(0,1fr) auto auto;grid-template-areas:
-    "dot body role ip"
-    "dot body actions actions";
+  display:grid;grid-template-columns:10px minmax(0,1fr) auto;grid-template-areas:
+    "dot body side"
+    "dot actions actions";
   align-items:center;gap:10px 12px;padding:13px 15px;
   border:1px solid var(--line);border-radius:var(--r-md);
   background:var(--panel);animation:riseIn .26s var(--ease-out) both;
@@ -1182,12 +1182,18 @@ body.leaving.login-body::after{opacity:0;transition:opacity .5s var(--ease)}
   font-size:.62rem;font-weight:700;letter-spacing:.03em;text-transform:lowercase;
 }
 .dev-meta{margin:0;font-size:.74rem;color:var(--muted);overflow-wrap:anywhere}
-.dev-row .role-chip{grid-area:role}
+/* Роль и адрес одной группой у правого края: капсула по ширине текста, без
+   растяжения на всю дорожку, и вплотную к адресу. */
+.dev-side{
+  grid-area:side;display:flex;align-items:center;justify-content:flex-end;
+  gap:10px;flex-wrap:wrap;min-width:0;
+}
+.dev-row .role-chip{grid-area:auto;justify-self:auto;white-space:nowrap}
 .dev-ip{
-  grid-area:ip;font: .7rem var(--mono);color:var(--muted);white-space:nowrap;
+  font: .7rem var(--mono);color:var(--muted);white-space:nowrap;
   text-align:right;overflow-wrap:anywhere;
 }
-.dev-actions{grid-area:actions;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.dev-actions{grid-area:actions;display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:flex-end}
 .dev-actions .mini{min-height:32px;font-size:.76rem;padding:0 10px}
 .dev-empty{margin:0;padding:8px 2px}
 .dev-blocked-box{
@@ -1227,11 +1233,11 @@ body.leaving.login-body::after{opacity:0;transition:opacity .5s var(--ease)}
 @media(max-width:700px){
   .dev-row{
     grid-template-columns:10px minmax(0,1fr) auto;grid-template-areas:
-      "dot body role"
-      "dot body ip"
+      "dot body side"
       "dot actions actions";
   }
-  .dev-ip{text-align:left}
+  .dev-side{flex-direction:column;align-items:flex-end;gap:4px}
+  .dev-ip{text-align:right}
 }
 @media(max-width:420px){
   .dev-row{padding:12px 12px;gap:8px 10px}
