@@ -14,7 +14,7 @@ from core import device_profiles
 from core.account_job import SessionFactory
 from core.alerts import AlertsService
 from core.auth_fsm import AuthService, PortFactory
-from core.avatars import AvatarHandler, AvatarService, AvatarStore
+from core.avatars import AvatarHandler, AvatarService, AvatarStore, repair_paths
 from core.codes import CodeHandler, CodeService
 from core.config import Settings
 from core.crypto import Vault
@@ -223,6 +223,7 @@ def build_core(settings: Settings) -> Core:
 
     factory = _session_factory(settings, network, db, vault)
     avatar_store = AvatarStore(settings.db_path.parent / "avatars")
+    repair_paths(db, avatar_store)
     worker = Worker(
         db,
         {

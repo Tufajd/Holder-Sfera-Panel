@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from core import integrity
+from core import accounts as account_repo
 from core.account_proxies import MODE_ACCOUNT, proxy_aad
 from core.crypto import Vault, session_aad
 from core.db import Database
@@ -256,16 +257,22 @@ def _open_archive(inner: bytes, work: Path) -> tuple[Path, set[str], dict]:
 
 def _check_incoming(path: Path) -> sqlite3.Connection:
     """Открыть чужую БД только для чтения и проверить, что это наша база."""
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
         conn.row_factory = sqlite3.Row
         if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise ArchiveError("База внутри архива повреждена")
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not {"accounts", "folders", "settings"} <= tables:
+            raise ArchiveError(MSG_NOT_ARCHIVE)
     except sqlite3.DatabaseError:
+        conn.close()
         raise ArchiveError("База внутри архива повреждена") from None
-    if not {"accounts", "folders", "settings"} <= tables:
-        raise ArchiveError(MSG_NOT_ARCHIVE)
+    except ArchiveError:
+        # Windows держит файл открытым, пока соединение живо: без close
+        # временный каталог не удаляется и исходная ошибка теряется.
+        conn.close()
+        raise
     return conn
 
 
@@ -383,6 +390,13 @@ def _merge(merged: sqlite3.Connection, src: sqlite3.Connection, vault: Vault,
             target = Path(avatar_dir) / f"{new_id}.jpg"
             merged.execute("UPDATE accounts SET avatar_path = ? WHERE id = ?", (str(target), new_id))
             copy_avatars[int(row["id"])] = new_id
+        elif account_repo.is_fallback_avatar(row["avatar_path"]):
+            # Заглушка «профиль недоступен» файла не имеет: сохраняем метку,
+            # иначе после импорта аккаунт снова показывал бы пустое место.
+            merged.execute(
+                "UPDATE accounts SET avatar_path = ? WHERE id = ?",
+                (account_repo.AVATAR_FALLBACK, new_id),
+            )
 
     for row in src.execute("SELECT * FROM accounts WHERE deleted_at IS NULL ORDER BY id"):
         tg = row["tg_user_id"] if "tg_user_id" in row.keys() else None

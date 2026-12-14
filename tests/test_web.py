@@ -12,7 +12,7 @@ from core import accounts as repo
 from core import assignments as assignment_repo
 from core import folders as folder_repo
 from core.auth_fsm import AuthService, Profile, ServiceMessage
-from core.avatars import AvatarHandler, AvatarService, AvatarStore
+from core.avatars import AvatarHandler, AvatarService, AvatarStore, repair_paths
 from core.codes import CodeHandler, CodeService
 from core.config import Settings
 from core.network import MODE_DIRECT, ProxyConfig
@@ -539,6 +539,15 @@ class NoPhotoPort(FakePort):
         self.photo = False
 
 
+class RevokedAvatarPort(FakePort):
+    """Сессия отозвана: профиль и фото недоступны."""
+
+    async def download_profile_photo(self, path: str) -> bool:
+        from core.errors import SessionInvalidError
+
+        raise SessionInvalidError("сессия отозвана")
+
+
 def avatar_client(db, vault, tmp_path, port=None):
     port = port or FakePort()
     store = AvatarStore(tmp_path / "avatars")
@@ -607,6 +616,92 @@ def test_avatar_missing_photo_clears_path(db, vault, tmp_path, ready_account):
     assert repo.get_account(db.conn, ready_account)["avatar_path"] is None
     assert not store.path_for(ready_account).exists()
     assert client.get(f"/accounts/{ready_account}/avatar").status_code == 404
+
+
+def test_revoked_session_gets_ghost_avatar(db, vault, tmp_path, ready_account):
+    client, _, store = avatar_client(db, vault, tmp_path, RevokedAvatarPort())
+
+    client.post(f"/accounts/{ready_account}/avatar", data={"csrf": csrf(client)})
+
+    row = repo.get_account(db.conn, ready_account)
+    assert row["auth_state"] == repo.ERROR
+    assert repo.is_fallback_avatar(row["avatar_path"])
+    assert not store.path_for(ready_account).exists()
+
+    image = client.get(f"/accounts/{ready_account}/avatar")
+    assert image.status_code == 200
+    assert image.headers["content-type"] == "image/png"
+    assert image.content.startswith(b"\x89PNG")
+
+    page = client.get(f"/accounts/{ready_account}")
+    assert f'src="/accounts/{ready_account}/avatar' in page.text
+    assert 'class="avatar placeholder"' not in page.text
+
+
+def test_ghost_avatar_survives_profile_without_photo(db, vault, tmp_path, ready_account):
+    client, _, store = avatar_client(db, vault, tmp_path, NoPhotoPort())
+    repo.set_avatar_fallback(db.conn, ready_account)
+
+    response = client.post(
+        f"/accounts/{ready_account}/avatar", data={"csrf": csrf(client)}
+    )
+
+    assert "У аккаунта нет фото профиля" in response.text
+    row = repo.get_account(db.conn, ready_account)
+    assert repo.is_fallback_avatar(row["avatar_path"])
+    assert not store.path_for(ready_account).exists()
+    assert client.get(f"/accounts/{ready_account}/avatar").status_code == 200
+
+
+def test_real_avatar_replaces_ghost(db, vault, tmp_path, ready_account):
+    client, _, store = avatar_client(db, vault, tmp_path)
+    repo.set_avatar_fallback(db.conn, ready_account)
+
+    client.post(f"/accounts/{ready_account}/avatar", data={"csrf": csrf(client)})
+
+    row = repo.get_account(db.conn, ready_account)
+    assert row["avatar_path"] == str(store.path_for(ready_account))
+    assert client.get(f"/accounts/{ready_account}/avatar").content == b"fake-jpeg"
+
+
+def test_stale_avatar_path_is_served_from_current_store(db, vault, tmp_path, ready_account):
+    client, _, store = avatar_client(db, vault, tmp_path)
+    store.root.mkdir(parents=True, exist_ok=True)
+    store.path_for(ready_account).write_bytes(b"moved-jpeg")
+    repo.set_avatar(db.conn, ready_account, "/sdcard/holder/database/avatars/1.jpg")
+
+    image = client.get(f"/accounts/{ready_account}/avatar")
+
+    assert image.status_code == 200
+    assert image.content == b"moved-jpeg"
+
+
+def test_avatar_paths_are_repaired_after_move(db, tmp_path):
+    account_id = repo.create_account(db, "+79990000031")
+    store = AvatarStore(tmp_path / "avatars")
+    store.root.mkdir(parents=True)
+    store.path_for(account_id).write_bytes(b"moved-jpeg")
+    repo.set_avatar(db.conn, account_id, "/sdcard/holder/database/avatars/31.jpg")
+
+    assert repair_paths(db, store) == 1
+    assert repo.get_account(db.conn, account_id)["avatar_path"] == str(
+        store.path_for(account_id)
+    )
+
+    repo.set_avatar(db.conn, account_id, "/nowhere/avatars/31.jpg")
+    store.path_for(account_id).unlink()
+
+    assert repair_paths(db, store) == 1
+    assert repo.get_account(db.conn, account_id)["avatar_path"] is None
+
+
+def test_repair_keeps_ghost_marker(db, tmp_path):
+    account_id = repo.create_account(db, "+79990000032")
+    store = AvatarStore(tmp_path / "avatars")
+    repo.set_avatar_fallback(db.conn, account_id)
+
+    assert repair_paths(db, store) == 0
+    assert repo.is_fallback_avatar(repo.get_account(db.conn, account_id)["avatar_path"])
 
 
 def test_customization_updates_card_and_list(client, db):

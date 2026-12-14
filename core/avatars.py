@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -92,14 +93,65 @@ async def update_avatar(
     port: TelegramPort,
     account_id: int,
 ) -> str | None:
-    """Скачать аватар и записать путь в аккаунт."""
+    """Скачать аватар и записать путь в аккаунт.
+
+    Заглушка «профиль недоступен» живёт до первого настоящего фото: если
+    аккаунт снова отвечает, но без фотографии, метка остаётся на месте.
+    """
     path = await store.fetch(port, account_id)
+    if path is None and _is_fallback(db.conn, account_id):
+        log_event(
+            db.conn, "info", "avatar_updated",
+            account_id=account_id, found=False, fallback=True,
+        )
+        return None
     repo.set_avatar(db.conn, account_id, path)
     log_event(
         db.conn, "info", "avatar_updated",
         account_id=account_id, found=path is not None,
     )
     return path
+
+
+def _is_fallback(conn: sqlite3.Connection, account_id: int) -> bool:
+    """У аккаунта сейчас стоит заглушка вместо фото."""
+    row = repo.get_account(conn, account_id)
+    return row is not None and repo.is_fallback_avatar(row["avatar_path"])
+
+
+def repair_paths(db: Database, store: AvatarStore) -> int:
+    """Перепривязать фото к текущему каталогу панели.
+
+    Путь в базе абсолютный: после переноса на другой диск или с Android он
+    перестаёт существовать, и карточка показывает битую картинку. Файлы
+    лежат рядом с базой под тем же id — берём их; если файла нет, поле
+    очищается и возвращается обычная заглушка.
+
+    Returns:
+        Сколько записей поправлено.
+    """
+    rows = db.conn.execute(
+        """SELECT id, avatar_path FROM accounts
+            WHERE deleted_at IS NULL AND avatar_path IS NOT NULL"""
+    ).fetchall()
+    fixed = 0
+    with db.transaction() as tx:
+        for row in rows:
+            raw = row["avatar_path"]
+            if repo.is_fallback_avatar(raw) or Path(raw).is_file():
+                continue
+            local = store.path_for(int(row["id"]))
+            tx.execute(
+                """UPDATE accounts
+                       SET avatar_path = ?,
+                           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                     WHERE id = ?""",
+                (str(local) if local.is_file() else None, int(row["id"])),
+            )
+            fixed += 1
+    if fixed:
+        log_event(db.conn, "info", "avatars_repaired", count=fixed)
+    return fixed
 
 
 class AvatarHandler(AccountJob):

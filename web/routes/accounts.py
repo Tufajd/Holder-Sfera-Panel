@@ -39,6 +39,9 @@ from web.routes.pages import stale_minutes
 
 router = APIRouter(prefix="/accounts")
 
+# Заглушка для аккаунтов, которые больше не отдают профиль.
+FALLBACK_AVATAR_FILE = Path(__file__).resolve().parent.parent / "static" / "avatar-ghost.png"
+
 
 def _view(
     request: Request,
@@ -311,9 +314,23 @@ async def account_avatar(
     raw = account["avatar_path"]
     if not raw:
         raise HTTPException(status_code=404, detail="аватар не найден")
+    if account_repo.is_fallback_avatar(raw):
+        return FileResponse(
+            FALLBACK_AVATAR_FILE, media_type="image/png",
+            headers={"Cache-Control": "private, max-age=300"},
+        )
     path = Path(raw)
     if not path.is_file():
-        raise HTTPException(status_code=404, detail="аватар не найден")
+        # Путь в базе мог остаться с другого диска или с телефона: файл
+        # ищем в текущем каталоге аватаров под тем же id.
+        local = (
+            deps.avatar_store.path_for(account_id)
+            if deps.avatar_store is not None
+            else deps.db.path.parent / "avatars" / f"{account_id}.jpg"
+        )
+        if not local.is_file():
+            raise HTTPException(status_code=404, detail="аватар не найден")
+        path = local
     return FileResponse(
         path, media_type="image/jpeg",
         headers={"Cache-Control": "private, max-age=300"},

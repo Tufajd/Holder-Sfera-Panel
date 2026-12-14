@@ -203,3 +203,22 @@ APK положен в `/sdcard/Download/holder-sfera-b2.apk`.
 - Тесты: `test_scripted_token_login_does_not_take_ownership`, `test_restart_keeps_the_same_owner`, `test_election_takes_over_after_owner_is_blocked`, `test_election_takes_over_after_owner_is_removed`; переписаны два теста, которые закрепляли переезд роли при рестарте.
 
 **Проверка.** `pytest tests/test_devices.py tests/test_web.py tests/test_alerts_bot.py tests/test_guest_policy.py` → 131 passed, 1 skipped; `ruff check .` — чисто. Живьём: скриптовый вход по токену + `/api/status` при пустом `panel.owner` роль не заняли (`owner` так и остался пустым).
+
+## Заглушка вместо пустого аватара и перепривязка фото (14.12)
+
+**Что было.** Аккаунт с отозванной сессией или баном перестаёт отдавать профиль, и в карточке остаётся пустое место со знаком картинки. Отдельно всплыло: после переноса проекта с `C:` на `Z:` все пути в `avatar_path` остались старыми (`C:\...\Holder\database\avatars`, `/sdcard/holder/...`), файлы лежали рядом с базой, но панель искала их по несуществующим путям — фото не открывались у всех аккаунтов.
+
+**Что сделано.**
+
+- `core/accounts.py`: метка `AVATAR_FALLBACK = "@fallback"` в `avatar_path`, помощники `is_fallback_avatar` и `set_avatar_fallback`. Метка живёт в той же колонке, что и путь: миграций под новое поле не нужно.
+- `core/account_job.py`: на `SessionInvalidError` (отозванная сессия, бан) аккаунт переводится в `ERROR` и получает метку — одинаково для синхронизации, ручного обновления фото, спамбота и отправки.
+- `core/avatars.py`: `update_avatar` не снимает метку, если профиль снова отвечает, но фото у него нет; снимает только настоящее фото. `repair_paths` при старте перепривязывает `avatar_path` к текущему каталогу `<id>.jpg` или очищает поле, если файла нет.
+- `web/routes/accounts.py`: `/accounts/{id}/avatar` для метки отдаёт `web/static/avatar-ghost.png` (`image/png`), а при устаревшем пути ищет файл в текущем каталоге аватаров.
+- `core/bootstrap.py`: `repair_paths` вызывается сразу после создания `AvatarStore`.
+- `core/portability.py`: при импорте архива метка сохраняется, а не теряется вместе с отсутствующим `.jpg`.
+- `database/migrations/016_avatar_fallback.sql`: существующие `ERROR`-аккаунты получают метку при первом запуске.
+- UI не менялся: шаблоны уже рисуют `<img>`, когда `avatar_path` не пуст, поэтому подстановка происходит сервером.
+
+**Побочная находка.** `_check_incoming` в `core/portability.py` оставлял соединение SQLite открытым на ошибочной базе. На Windows файл из-за этого не удалялся, `TemporaryDirectory` падал с `PermissionError`, и вместо «База внутри архива повреждена» пользователь видел общее «Импорт не удался». Соединение теперь закрывается на всех ветках; попутно поправлен устаревший тест, который ждал `schema_version == 14`.
+
+**Проверка.** `pytest` по вебу, синхронизации, портативности, импорту Telethon, датам регистрации, спамботу, устройствам, экспорту, TData, алертам, диагностике, политике гостя и безопасности → 361 passed, 2 skipped; `ruff check .` — чисто. Живьём: схема 16, 12 аккаунтов, два `ERROR`-аккаунта отдают `avatar-ghost.png` (`image/png`, 87 КБ), остальные — свои JPEG из `Z:\Holder-Sfera-Panel\database\avatars`; карточка `ERROR`-аккаунта показывает картинку, а не заглушку.

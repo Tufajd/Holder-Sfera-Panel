@@ -22,6 +22,7 @@ from core.errors import (
     PeerFlood,
     SessionInvalidError,
 )
+from core.events import log_event
 
 T = TypeVar("T")
 
@@ -70,6 +71,13 @@ class AccountJob:
                 self._db, ready_id, repo.ERROR,
                 error=BAN_TEXT if isinstance(exc, AccountBanned)
                 else "сессия недействительна: нужна повторная авторизация",
+            )
+            # Профиль больше не отдаётся: вместо пустого места остаётся
+            # заглушка, пока синхронизация не принесёт настоящее фото.
+            repo.set_avatar_fallback(self._db.conn, ready_id)
+            log_event(
+                self._db.conn, "info", "avatar_fallback",
+                account_id=ready_id, error=type(exc).__name__,
             )
             raise
         finally:

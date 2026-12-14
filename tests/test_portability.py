@@ -97,6 +97,19 @@ def test_missing_avatar_in_archive_clears_path(tmp_path, vault):
     assert repo.list_accounts(dst.conn)[0]["avatar_path"] is None
 
 
+def test_fallback_avatar_survives_import(tmp_path, vault):
+    src, src_av = _other_panel(tmp_path, vault, "src")
+    src.migrate()
+    acc = _account(src, vault, "+79990000016", 802)
+    repo.set_avatar_fallback(src.conn, acc)
+    blob = _export(src, vault, src_av)
+    dst, dst_av = _other_panel(tmp_path, vault, "dst")
+    dst.migrate()
+    done = pt.import_panel(dst, vault, dst_av, blob)
+    assert done.added_accounts == 1
+    assert repo.is_fallback_avatar(repo.list_accounts(dst.conn)[0]["avatar_path"])
+
+
 def test_foreign_key_wrong_password_and_garbage_leave_db_untouched(tmp_path, vault):
     src, src_av = _other_panel(tmp_path, vault, "src")
     src.migrate()
@@ -208,7 +221,7 @@ def test_unknown_policy_rejected_and_manifest_has_version_and_accounts(tmp_path,
     inner = pt.decrypt_archive(vault, blob)
     with zipfile.ZipFile(io.BytesIO(inner)) as z:
         manifest = json.loads(z.read("manifest.json"))
-    assert manifest["format"] == 1 and manifest["schema_version"] == 14
+    assert manifest["format"] == 1 and manifest["schema_version"] == pt.schema_version(dst.conn)
     assert manifest["accounts_list"][0]["phone"] == "+79990000020"
 
 

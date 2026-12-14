@@ -153,6 +153,8 @@ def test_revoked_session_requires_reauth(db, vault, ready_account):
     row = repo.get_account(db.conn, ready_account)
     assert row["auth_state"] == repo.ERROR
     assert "сессия" in (row["last_error"] or "").lower()
+    # Профиль больше не отдаётся: в карточке остаётся заглушка.
+    assert repo.is_fallback_avatar(row["avatar_path"])
 
 
 def test_network_error_keeps_ready(db, vault, ready_account):

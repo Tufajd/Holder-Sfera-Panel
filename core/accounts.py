@@ -410,6 +410,9 @@ def _custom_color(value: str | None) -> str | None:
     return text.lower()
 
 
+AVATAR_FALLBACK = "@fallback"
+
+
 def set_avatar(conn: sqlite3.Connection, account_id: int, path: str | None) -> None:
     """Записать путь к скачанному аватару или очистить его."""
     conn.execute(
@@ -419,6 +422,20 @@ def set_avatar(conn: sqlite3.Connection, account_id: int, path: str | None) -> N
              WHERE id = ? AND deleted_at IS NULL""",
         (path, account_id),
     )
+
+
+def is_fallback_avatar(path: str | None) -> bool:
+    """Это метка «профиль недоступен», а не файл на диске."""
+    return bool(path) and path == AVATAR_FALLBACK
+
+
+def set_avatar_fallback(conn: sqlite3.Connection, account_id: int) -> None:
+    """Держать за профилем заглушку, пока не придёт настоящее фото.
+
+    Сессия отозвана или аккаунт забанен: профиль больше не отвечает, и
+    пустое место в карточке заменяется одинаковой картинкой.
+    """
+    set_avatar(conn, account_id, AVATAR_FALLBACK)
 
 
 def expected_confirmations(row: sqlite3.Row) -> set[str]:
