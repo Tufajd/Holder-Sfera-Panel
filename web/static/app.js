@@ -348,16 +348,23 @@
     }
   }
 
+  function syncNav(page) {
+    var more = $('#nav-more');
+    if (!more) { return; }
+    var narrow = window.matchMedia && window.matchMedia('(max-width:1023px)').matches;
+    var inMenu = page === 'logs' || page === 'diagnostics' || page === 'expert' || page === 'devices'
+      || (narrow && (page === 'send' || page === 'settings'));
+    var summary = $('summary', more);
+    if (summary) { summary.classList.toggle('on', inMenu); }
+  }
+
   function markNav(page) {
     $$('#nav a').forEach(function (link) {
       link.classList.toggle('on', link.getAttribute('data-page') === page);
     });
+    syncNav(page);
     var more = $('#nav-more');
-    if (more) {
-      var summary = $('summary', more);
-      if (summary) { summary.classList.toggle('on', !!$('a.on', more)); }
-      more.open = false;
-    }
+    if (more) { more.open = false; }
   }
 
   /* ---------- время: локально и по-человечески ---------- */
@@ -2662,9 +2669,10 @@
 
   function boot() {
     initPage();
+    syncNav(currentPage());
     moveInk(false);
     window.setInterval(tick, 1000);
-    window.addEventListener('resize', function () { moveInk(false); });
+    window.addEventListener('resize', function () { syncNav(currentPage()); moveInk(false); });
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden) { poll(true); }
     });

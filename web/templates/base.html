@@ -16,7 +16,7 @@
 <script>(function(){try{var d=document.documentElement,t=localStorage.getItem('holder.theme');if(t&&t!=='system'){d.setAttribute('data-theme',t);if(t==='seed'){var v=JSON.parse(localStorage.getItem('holder.palette')||'{}');for(var k in v){d.style.setProperty(k,v[k]);}}}}catch(e){}})();</script>
 <link rel="stylesheet" href="/static/style.css?v={{ asset_v('style.css') }}">
 <link rel="stylesheet" href="/static/mobile.css?v={{ asset_v('mobile.css') }}">
-<script>(function(){try{var d=document.documentElement,f=localStorage.getItem('holder.lite');var weak=(navigator.deviceMemory&&navigator.deviceMemory<=2)||(navigator.hardwareConcurrency&&navigator.hardwareConcurrency<=2);if(f==='1'||(f!=='0'&&weak)){d.classList.add('lite');}}catch(e){}})();</script>
+<script>(function(){try{var d=document.documentElement,f=localStorage.getItem('holder.lite');var coarse=window.matchMedia&&window.matchMedia('(pointer:coarse)').matches;var weak=(navigator.deviceMemory&&navigator.deviceMemory<=2)||(navigator.hardwareConcurrency&&navigator.hardwareConcurrency<=2);if(f==='1'||(f!=='0'&&weak&&coarse)){d.classList.add('lite');}}catch(e){}})();</script>
 <script>document.documentElement.className += " js";</script>
 <script src="/static/app.js?v={{ asset_v('app.js') }}" defer></script>
 <script src="/static/converters.js?v={{ asset_v('converters.js') }}" defer></script>
@@ -47,6 +47,8 @@
         {% if viewer_admin %}<a href="/diagnostics" data-page="diagnostics" class="{{ 'on' if page == 'diagnostics' else '' }}">Диагностика</a>{% endif %}
         {% if viewer_admin %}<a href="/expert" data-page="expert" class="{{ 'on' if page == 'expert' else '' }}">Конвертеры</a>{% endif %}
         {% if viewer_owner %}<a href="/devices" data-page="devices" class="{{ 'on' if page == 'devices' else '' }}">Устройства</a>{% endif %}
+        <a href="/send" data-page="send" class="nav-more-extra {{ 'on' if page == 'send' else '' }}">Отправка</a>
+        <a href="/settings" data-page="settings" class="nav-more-extra {{ 'on' if page == 'settings' else '' }}">Настройки</a>
       </div>
     </details>
   </nav>

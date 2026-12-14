@@ -782,7 +782,7 @@ html{scroll-behavior:smooth}
   :root{--wrap:940px;--gap:16px}
   html{font-size:102%}
   .top{flex-wrap:nowrap;padding:10px 16px;border-radius:999px}
-  #nav{order:0;flex:1 1 auto;min-width:0;justify-content:flex-start;overflow-x:auto;margin:0 10px;padding:0}
+  #nav{order:0;flex:1 1 auto;min-width:0;justify-content:flex-start;overflow:visible;margin:0 10px;padding:0}
   .sidenav{display:none}
   .top .inline{margin-left:0}
   .cards{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
@@ -1293,10 +1293,13 @@ body.leaving.login-body::after{opacity:0;transition:opacity .5s var(--ease)}
 .nav-more-menu a.on{color:var(--accent);background:var(--accent-soft)}
 @keyframes navMenuIn{from{opacity:0;transform:translateY(-7px) scale(.96);filter:blur(4px)}to{opacity:1;transform:none;filter:none}}
 
+.nav-more-menu .nav-more-extra{display:none}
 @media(min-width:720px) and (max-width:1023px){
   .top{gap:8px}
   .brand{font-size:.98rem}
   #nav a,.nav-more>summary{padding:8px 10px;font-size:.8rem}
+  #nav > a[data-page="send"],#nav > a[data-page="settings"]{display:none}
+  .nav-more-menu a.nav-more-extra{display:block}
 }
 
 .notice-bar{
