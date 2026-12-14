@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import time
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1537,3 +1538,80 @@ def test_converter_select_requires_csrf(client):
     )
     assert allowed.status_code == 200
     assert allowed.json()["selected_converter"] == "holder-native"
+
+
+# --- экспорт через конвертеры ----------------------------------------
+
+
+def test_export_dialog_offers_each_installed_converter(client):
+    login(client)
+    page = client.get("/accounts")
+
+    assert page.status_code == 200
+    assert 'data-export-format="opentele2"' in page.text
+    assert 'data-export-format="converted"' in page.text
+    assert 'id="export-engine"' in page.text
+    assert "export-tdata-engine-opentele2" not in page.text
+
+
+def test_converted_export_does_not_require_converter_selection(client):
+    """Достаточно установленного движка: отдельное «выбрать» больше не нужно."""
+    login(client)
+    calls: dict[str, object] = {}
+
+    class FakeManager:
+        def converter_python(self, converter_id: str):
+            calls["python"] = converter_id
+            return None
+
+        def converter_available(self, converter_id: str) -> bool:
+            calls["available"] = converter_id
+            return True
+
+        def catalog(self):
+            calls["catalog"] = True
+            return {"selected_converter": "holder-native"}
+
+    class FakeExports:
+        async def start_converted(self, ids, **kwargs):
+            calls["ids"] = ids
+            calls["kwargs"] = kwargs
+            return "job-42"
+
+    client.app.state.converter_manager = FakeManager()
+    client.app.state.deps = replace(client.app.state.deps, exports=FakeExports())
+
+    response = client.post(
+        "/api/accounts/export/converted",
+        json={"account_ids": [7], "target_format": "gramjs"},
+        headers={"x-csrf-token": csrf(client)},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["job_id"] == "job-42"
+    assert calls["ids"] == [7]
+    assert calls["kwargs"]["target_format"] == "gramjs"
+    assert "catalog" not in calls
+
+
+def test_converted_export_reports_missing_engine(client):
+    login(client)
+
+    class MissingManager:
+        def converter_python(self, converter_id: str):
+            return None
+
+        def converter_available(self, converter_id: str) -> bool:
+            return False
+
+    client.app.state.converter_manager = MissingManager()
+    client.app.state.deps = replace(client.app.state.deps, exports=object())
+
+    response = client.post(
+        "/api/accounts/export/converted",
+        json={"account_ids": [7], "target_format": "pyrogram"},
+        headers={"x-csrf-token": csrf(client)},
+    )
+
+    assert response.status_code == 409
+    assert "TGConvertor" in response.json()["message"]

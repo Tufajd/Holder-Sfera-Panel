@@ -237,3 +237,19 @@ APK положен в `/sdcard/Download/holder-sfera-b2.apk`.
 **Проверка.** `pytest tests/test_devices.py` → 41 passed; `ruff check .` — чисто. Живьём: `/login`, `/favicon.ico`, `/healthz` не меняют число устройств (3 до и после), вход по токену создаёт одно, страница отдаёт `dev-side` с капсулой и адресом. Замер вёрстки: ширина капсулы 58–78 px по тексту, зазор до адреса 10 px, правый край капсулы, адреса и кнопок совпадает.
 
 **Замечено попутно.** `tests/test_access_toggle.py::test_tunnel_client_cannot_toggle_access` и `::test_settings_panel_only_for_admin` падают и без этих правок: тест ждёт, что `x-forwarded-for` с 127.0.0.1 считается внешним запросом (нужен `TRUSTED_PROXIES`), а на этой машине адрес доверенным не считается.
+
+## Конвертеры в окне экспорта: TData Desktop и форматы клиентов (14.12)
+
+**Что было.** Карточка «Другой клиент» в окне экспорта оставалась серой, пока в «Конвертерах» не нажать «Выбрать»: экспорт проверял `selected_converter`, а не факт установки. OpenTele2 был спрятан в выпадающем списке движка TData, и там же зависел от установки. В итоге рабочие движки в экспорте выглядели недоступными.
+
+**Что сделано.**
+
+- `web/templates/accounts.html`: формат TData разделён на две карточки — «TData · Holder» (встроенная резервная копия) и «TData · Desktop» (OpenTele2, настоящий tdata Telegram Desktop). Выбор движка переехал из выпадающего списка в карточку (скрытое поле `engine`), под режимом TData появилась подсказка о движке.
+- `web/static/app.js`: доступность карточек считается по установке движка (`can_select`), а не по «выбранному» конвертеру; в подписи выводится версия (`OpenTele2 · 2.0.0`). Карточка TData · Desktop выставляет `engine=opentele2`, TData · Holder — `engine=native`. Если движка нет, карточка гаснет, а активный формат возвращается на Telethon.
+- `web/routes/export.py`: `/api/accounts/export/converted` больше не требует `selected_converter`; достаточно установленного TGConvertor (venv или встроенного).
+- `tests/test_web.py`: разметка окна экспорта, экспорт через установленный конвертер без «выбора», ошибка при отсутствии движка.
+- `docs/CONVERTERS.md`: описание экспортных карточек и снятого требования выбора.
+
+**Проверка.** `pytest tests/test_web.py tests/test_exports.py tests/test_converter_manager.py tests/test_tgconvertor_adapter.py tests/test_opentele2_adapter.py tests/test_tdata_import.py` → 163 passed, 5 skipped; `ruff check .` — чисто. Живьём в панели: карточки TData · Desktop (OpenTele2 2.0.0) и Другой клиент (TGConvertor 0.3.0) активны; экспорт одного аккаунта в Pyrogram дал zip с `manifest.json` и `sessions/account_001.session`; экспорт TData · Desktop дал zip с `tdata/<id>/maps`, `tdata/<id>s`, `tdata/key_datas`; оба задания completed. Тестовые архивы и записи заданий после проверки удалены.
+
+**Замечено попутно.** Глобальный `selected_converter` теперь не влияет ни на один путь экспорта — на странице «Конвертеры» кнопка «Выбрать» осталась только как метка. Отдельным шагом её стоит либо убрать, либо назначить движком по умолчанию для импорта.

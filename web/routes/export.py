@@ -127,11 +127,8 @@ async def export_converted(request: Request, deps: AppDeps = Depends(get_deps)) 
     if target_format not in {"pyrogram", "kurigram", "gramjs"}:
         return JSONResponse({"success": False, "message": "Неподдерживаемый формат."}, status_code=400)
     manager = manager_for(request)
-    catalog = manager.catalog()
-    if catalog.get("selected_converter") != "tgconvertor":
-        return JSONResponse({"success": False, "message": "Сначала выберите TGConvertor в разделе «Эксперт хранилища»."}, status_code=409)
     adapter_python = manager.converter_python("tgconvertor")
-    if not manager.converter_available("tgconvertor"):
+    if adapter_python is None and not manager.converter_available("tgconvertor"):
         return JSONResponse({"success": False, "message": "TGConvertor не установлен. Установите его в «Эксперт хранилища»."}, status_code=409)
     password = payload.get("password") if isinstance(payload, dict) else None
     try:

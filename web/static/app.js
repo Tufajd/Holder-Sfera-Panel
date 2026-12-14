@@ -2203,33 +2203,47 @@
   }
 
   function refreshConvertedExportAvailability() {
-    var card = $('[data-export-format="converted"]');
-    var tdataOption = document.getElementById('export-tdata-engine-opentele2');
+    var convertedCard = $('[data-export-format="converted"]');
+    var desktopCard = $('[data-export-format="opentele2"]');
     var importOption = document.querySelector('[data-opentele2-engine]');
-    if (!card && !tdataOption && !importOption) { return; }
+    if (!convertedCard && !desktopCard && !importOption) { return; }
     fetch('/api/converters/catalog', { credentials: 'same-origin', headers: FETCH_HEADERS })
       .then(function (response) { if (!response.ok) throw new Error('not available'); return response.json(); })
       .then(function (data) {
         var rows = (data && data.converters) || [];
         applyImportEngine(rows);
-        if (tdataOption) {
-          var installed = rows.some(function (row) { return row.id === 'opentele2' && row.can_select; });
-          tdataOption.disabled = !installed;
-          tdataOption.textContent = installed
-            ? 'OpenTele2 (формат Telegram Desktop)'
-            : 'OpenTele2 не установлен';
-        }
-        if (!card) { return; }
-        var ready = data && data.selected_converter === 'tgconvertor'
-          && Array.isArray(rows)
-          && rows.some(function (row) { return row.id === 'tgconvertor' && row.can_select; });
-        card.disabled = !ready;
-        card.title = ready ? 'TGConvertor готов к экспорту' : 'Установите и выберите TGConvertor в разделе «Эксперт хранилища»';
+        markExportEngine(desktopCard, rowById(rows, 'opentele2'), 'OpenTele2',
+          'Настоящий tdata Telegram Desktop через OpenTele2');
+        markExportEngine(convertedCard, rowById(rows, 'tgconvertor'), 'TGConvertor',
+          'Pyrogram, Kurigram или GramJS через TGConvertor');
       }).catch(function () {
-        if (!card) { return; }
-        card.disabled = true;
-        card.title = 'Доступно администратору после установки TGConvertor';
+        markExportEngine(desktopCard, null, 'OpenTele2', 'Настоящий tdata Telegram Desktop через OpenTele2');
+        markExportEngine(convertedCard, null, 'TGConvertor', 'Pyrogram, Kurigram или GramJS через TGConvertor');
       });
+  }
+
+  function rowById(rows, id) {
+    for (var index = 0; index < (rows || []).length; index += 1) {
+      if (rows[index] && rows[index].id === id) { return rows[index]; }
+    }
+    return null;
+  }
+
+  function markExportEngine(card, row, label, copyText) {
+    if (!card) { return; }
+    if (!card.getAttribute('data-copy')) { card.setAttribute('data-copy', copyText); }
+    var base = card.getAttribute('data-copy') || copyText;
+    var copy = card.querySelector('small');
+    var ready = Boolean(row && row.can_select);
+    card.disabled = !ready;
+    card.title = ready ? label + ' готов к экспорту' : label + ' не установлен — поставьте его в разделе «Конвертеры»';
+    if (copy) {
+      copy.textContent = ready && row.installed_version ? base + ' · ' + row.installed_version : base;
+    }
+    if (card.disabled && card.classList.contains('is-active')) {
+      var first = $('[data-export-format="telethon"]');
+      if (first) { first.click(); }
+    }
   }
 
   function applyImportEngine(rows) {
@@ -2251,10 +2265,20 @@
     document.addEventListener('click', function (event) {
       var formatCard = event.target.closest('[data-export-format]');
       if (formatCard) {
+        if (formatCard.disabled) { return; }
         var formatValue = formatCard.getAttribute('data-export-format');
+        var endpoint = formatValue === 'opentele2' ? 'tdata' : formatValue;
         var formatSelect = $('#export-format');
-        if (formatSelect && (formatValue === 'telethon' || formatValue === 'tdata' || formatValue === 'converted')) {
-          formatSelect.value = formatValue;
+        var engineInput = $('#export-engine');
+        var hint = $('#export-engine-hint');
+        if (engineInput) { engineInput.value = formatValue === 'opentele2' ? 'opentele2' : 'native'; }
+        if (hint) {
+          hint.textContent = formatValue === 'opentele2'
+            ? 'OpenTele2 собирает настоящий tdata Telegram Desktop.'
+            : 'Встроенный движок Holder — резервная копия, не для прямой подмены Telegram Desktop.';
+        }
+        if (formatSelect && (endpoint === 'telethon' || endpoint === 'tdata' || endpoint === 'converted')) {
+          formatSelect.value = endpoint;
           formatSelect.dispatchEvent(new Event('change', { bubbles: true }));
           $$('[data-export-format]').forEach(function (card) {
             var active = card === formatCard;
