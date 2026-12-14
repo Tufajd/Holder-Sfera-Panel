@@ -280,8 +280,10 @@ def test_account_menu_links(client, db):
 
     assert "account-menu" in page.text
     assert f'href="/send?account={account_id}"' in page.text
-    assert 'href="#customize"' in page.text
-    assert 'href="#delete"' in page.text
+    assert f'href="/accounts/{account_id}/data"' in page.text
+    assert f'href="/accounts/{account_id}/edit#customize"' in page.text
+    assert f'href="/accounts/{account_id}/edit#delete"' in page.text
+    assert 'href="#customize"' not in page.text  # старые якоря внутри карточки больше не нужны
 
 
 def _sample_session() -> str:
@@ -304,8 +306,10 @@ def test_export_telethon_session(client, db, vault, tmp_path):
     )
 
     page = client.get(f"/accounts/{account_id}")
-    assert 'href="#export"' in page.text
-    assert "Скачать .session" in page.text
+    assert f'href="/accounts/{account_id}/edit#export"' in page.text
+    edit = client.get(f"/accounts/{account_id}/edit")
+    assert 'id="export"' in edit.text
+    assert "Скачать .session" in edit.text
 
     response = client.post(
         f"/accounts/{account_id}/session", data={"csrf": csrf(client)}
@@ -366,7 +370,14 @@ def test_delete_requires_confirmation(client, db):
         data={"confirm": "+79990000003", "csrf": csrf(client)},
     )
     assert ok.status_code == 303
-    assert repo.get_account(db.conn, account_id)["deleted_at"] is not None
+    assert repo.get_account(db.conn, account_id) is None
+    assert repo.list_accounts(db.conn) == []
+    tomb = db.conn.execute(
+        "SELECT account_id FROM account_tombstones WHERE account_id = ?", (account_id,)
+    ).fetchone()
+    assert tomb is not None
+    # после полного стирания тот же номер можно добавить заново
+    assert repo.create_account(db, "+79990000003") != account_id
 
 
 # --- папки ----------------------------------------------------------
@@ -900,7 +911,7 @@ def test_assign_and_remove_from_account_card(client, db):
     account_id = repo.create_account(db, "+79990000023")
     login(client)
 
-    page = client.get(f"/accounts/{account_id}")
+    page = client.get(f"/accounts/{account_id}/edit")
     assert "Аккаунт пока не в папке" in page.text
 
     added = client.post(
@@ -1756,3 +1767,88 @@ def test_account_page_localizes_and_folds_raw_values(client, db, vault):
     assert "проверено" in page
     assert 'class="small spam-raw"' in page and "Good news" in page
     assert "<th>Прошло</th>" not in page
+
+
+# --- редактирование, полные данные, вкладки настроек, стирание --------
+
+
+def test_edit_page_holds_moved_sections(client, db):
+    account_id = repo.create_account(db, "+79990000801")
+    login(client)
+
+    page = client.get(f"/accounts/{account_id}/edit")
+
+    assert page.status_code == 200
+    for marker in ('id="customize"', 'id="proxies"', 'id="regdate"', 'id="folders"',
+                   'id="sessions"', 'id="export"', 'id="delete"'):
+        assert marker in page.text
+    card = client.get(f"/accounts/{account_id}").text
+    for marker in ('id="customize"', 'id="delete"', "Добавить прокси", "Ввести вручную"):
+        assert marker not in card
+
+
+def test_account_data_page_shows_valid_credentials(client, db, vault):
+    account_id = repo.create_account(db, "+79990000802")
+    repo.mark_ready(
+        db, account_id, vault, session=_sample_session(), dc_id=2,
+        profile={"id": 802, "username": "datauser", "first_name": "D", "last_name": "U"},
+    )
+    login(client)
+
+    page = client.get(f"/accounts/{account_id}/data").text
+    key_hex = ("01" * 256).upper()
+
+    assert "Auth Key (HEX)" in page and key_hex in page
+    assert f"{key_hex}:2" in page
+    assert "данные валидны" in page
+    assert "@datauser" in page and "+79990000802" in page
+    assert "data-secret-box" in page and "data-reveal" in page
+
+
+def test_account_data_page_handles_missing_session(client, db):
+    account_id = repo.create_account(db, "+79990000805")
+    login(client)
+
+    page = client.get(f"/accounts/{account_id}/data")
+
+    assert page.status_code == 200
+    assert "Сессия ещё не сохранена" in page.text
+    assert "Auth Key (HEX)" not in page.text
+
+
+def test_settings_tabs_group_panels(client):
+    login(client)
+
+    page = client.get("/settings").text
+
+    assert "data-settings-tabs" in page
+    assert 'data-settings-tab="look"' in page and 'data-settings-tab="access"' in page
+    assert 'data-settings-group="look"' in page and 'data-settings-group="access"' in page
+    assert "Интерфейсы и маршрут" in page
+
+
+def test_delete_wipes_profile_and_keeps_only_tombstone(db, vault):
+    account_id = repo.create_account(db, "+79990000803")
+    repo.mark_ready(
+        db, account_id, vault, session=_sample_session(), dc_id=2,
+        profile={"id": 803, "username": "wipe_me", "first_name": "Secret", "last_name": "Name"},
+    )
+    repo.set_customization(
+        db.conn, account_id, name="Секрет", emoji="", tag="", color="", note="wipe note",
+    )
+
+    repo.soft_delete(db, account_id, "+79990000803")
+
+    assert repo.get_account(db.conn, account_id) is None
+    assert db.conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0] == 0
+    rows = db.conn.execute(
+        "SELECT * FROM account_tombstones WHERE account_id = ?", (account_id,)
+    ).fetchall()
+    assert len(rows) == 1 and set(rows[0].keys()) == {"account_id", "deleted_at"}
+    # тот же Telegram ID снова можно авторизовать
+    again = repo.create_account(db, "+79990000804")
+    repo.mark_ready(
+        db, again, vault, session=_sample_session(), dc_id=2,
+        profile={"id": 803, "username": "fresh"},
+    )
+    assert repo.get_account(db.conn, again)["tg_user_id"] == 803

@@ -32,6 +32,7 @@ from web.deps import (
     describe_error,
     folders_context,
     get_deps,
+    is_admin,
     read_form,
     read_form_lists,
 )
@@ -41,6 +42,26 @@ router = APIRouter(prefix="/accounts")
 
 # Заглушка для аккаунтов, которые больше не отдают профиль.
 FALLBACK_AVATAR_FILE = Path(__file__).resolve().parent.parent / "static" / "avatar-ghost.png"
+
+
+def _context(deps: AppDeps, account: sqlite3.Row) -> dict:
+    """Данные, общие для карточки, страницы редактирования и полных данных."""
+    flat = folders_context(deps.db)["flat"]
+    assigned_ids = assignment_repo.folder_ids(deps.db.conn, account["id"])
+    return {
+        "reg": regdate_repo.view(account),
+        "assigned": [item for item in flat if item["id"] in assigned_ids],
+        "available": [item for item in flat if item["id"] not in assigned_ids],
+        "sync_available": deps.sync is not None and deps.settings.api_configured,
+        "codes_available": deps.codes is not None and deps.settings.api_configured,
+        "avatar_available": deps.avatars is not None and deps.settings.api_configured,
+        "sessions_available": deps.sessions is not None and deps.settings.api_configured,
+        "proxy_mode": account["proxy_mode"] or proxy_repo.MODE_PANEL,
+        "proxies": proxy_repo.public_list(deps.db.conn, deps.vault, account["id"]),
+        "proxy_api": deps.settings.api_configured,
+        "device": device_profiles.profile_for_account(deps.db.conn, account["id"]),
+        "profile_applied": account["device_profile_applied_at"],
+    }
 
 
 def _view(
@@ -54,23 +75,89 @@ def _view(
     warning: str | None = None,
 ) -> HTMLResponse:
     """Отрисовать карточку аккаунта в текущем состоянии."""
-    flat = folders_context(deps.db)["flat"]
-    assigned_ids = assignment_repo.folder_ids(deps.db.conn, account["id"])
     return deps.renderer.render(
         request, "account.html", page="accounts", status=status,
         acc=account, error=error, notice=notice, warning=warning,
-        reg=regdate_repo.view(account),
-        assigned=[item for item in flat if item["id"] in assigned_ids],
-        available=[item for item in flat if item["id"] not in assigned_ids],
-        sync_available=deps.sync is not None and deps.settings.api_configured,
-        codes_available=deps.codes is not None and deps.settings.api_configured,
-        avatar_available=deps.avatars is not None and deps.settings.api_configured,
-        sessions_available=deps.sessions is not None and deps.settings.api_configured,
-        proxy_mode=account["proxy_mode"] or proxy_repo.MODE_PANEL,
-        proxies=proxy_repo.public_list(deps.db.conn, deps.vault, account["id"]),
-        proxy_api=deps.settings.api_configured,
-        device=device_profiles.profile_for_account(deps.db.conn, account["id"]),
-        profile_applied=account["device_profile_applied_at"],
+        **_context(deps, account),
+    )
+
+
+def _edit_view(
+    request: Request,
+    deps: AppDeps,
+    account: sqlite3.Row,
+    *,
+    status: int = 200,
+    error: str | None = None,
+    notice: str | None = None,
+    warning: str | None = None,
+) -> HTMLResponse:
+    """Отрисовать страницу редактирования аккаунта."""
+    return deps.renderer.render(
+        request, "account_edit.html", page="accounts", status=status,
+        acc=account, error=error, notice=notice, warning=warning,
+        **_context(deps, account),
+    )
+
+
+def _credentials(deps: AppDeps, account: sqlite3.Row) -> dict:
+    """Валидные реквизиты сессии для раздела «Полные данные».
+
+    Auth Key и DC берутся из сохранённой сессии (единый источник правды):
+    ключ выдаёт Telegram один раз при входе, DC фиксируется в `session_dc`
+    при авторизации и дальше не меняется. Секреты не пишутся в журнал.
+    """
+    result = {
+        "available": False, "error": None, "auth_key_hex": "", "dc_id": None,
+        "combined": "", "session_string": "", "valid": False, "key_bytes": 0,
+        "dc_matches": True,
+    }
+    if not account["session_enc"]:
+        result["error"] = "Сессия ещё не сохранена: аккаунт не авторизован."
+        return result
+    try:
+        session = account_repo.load_session(deps.db.conn, account["id"], deps.vault)
+    except HolderError as exc:
+        result["error"] = "Не удалось расшифровать сессию: " + describe_error(exc)
+        return result
+    try:
+        from telethon.sessions import StringSession
+
+        parsed = StringSession("".join(session.split()))
+        key = parsed.auth_key.key if parsed.auth_key is not None else b""
+        dc = int(parsed.dc_id or 0)
+    except Exception:  # noqa: BLE001 — битую строку не показываем как данные
+        result["error"] = "Строка сессии повреждена и не разбирается."
+        return result
+    stored_dc = int(account["session_dc"] or 0)
+    dc_matches = stored_dc == 0 or stored_dc == dc
+    key_hex = key.hex().upper()
+    result.update({
+        "available": True,
+        "auth_key_hex": key_hex,
+        "dc_id": dc,
+        "combined": f"{key_hex}:{dc}" if key_hex and dc else "",
+        "session_string": session,
+        "key_bytes": len(key),
+        "dc_matches": dc_matches,
+        "valid": len(key) == 256 and any(key) and 1 <= dc <= 5 and dc_matches,
+    })
+    return result
+
+
+def _data_view(
+    request: Request, deps: AppDeps, account: sqlite3.Row
+) -> HTMLResponse:
+    """Страница «Полные данные»: всё, что известно об аккаунте, включая ключи."""
+    context = _context(deps, account)
+    state = status_repo.compute_state(account, stale_minutes=stale_minutes(deps))
+    return deps.renderer.render(
+        request, "account_data.html", page="accounts",
+        acc=account, state=state,
+        reg=context["reg"], device=context["device"],
+        folders=context["assigned"],
+        proxy_mode=context["proxy_mode"],
+        credentials=_credentials(deps, account),
     )
 
 
@@ -310,6 +397,24 @@ async def account_page(
     return _view(request, deps, account_or_404(deps.db, account_id))
 
 
+@router.get("/{account_id}/edit", response_class=HTMLResponse)
+async def account_edit_page(
+    request: Request, account_id: int, deps: AppDeps = Depends(get_deps)
+) -> HTMLResponse:
+    """Редактирование аккаунта: вид, прокси, дата, папки, экспорт, удаление."""
+    return _edit_view(request, deps, account_or_404(deps.db, account_id))
+
+
+@router.get("/{account_id}/data", response_class=HTMLResponse)
+async def account_data_page(
+    request: Request, account_id: int, deps: AppDeps = Depends(get_deps)
+) -> HTMLResponse:
+    """Полные данные аккаунта, включая ключи сессии; только для администратора."""
+    if not is_admin(request):
+        raise HTTPException(status_code=403, detail="полные данные доступны только администратору")
+    return _data_view(request, deps, account_or_404(deps.db, account_id))
+
+
 @router.get("/{account_id}/avatar")
 async def account_avatar(
     account_id: int, deps: AppDeps = Depends(get_deps)
@@ -421,13 +526,13 @@ async def set_proxy_mode(
     try:
         proxy_repo.set_mode(deps.db, account_id, form.get("mode", ""))
     except HolderError as exc:
-        return _view(request, deps, account, status=400, error=describe_error(exc))
+        return _edit_view(request, deps, account, status=400, error=describe_error(exc))
     log_event(
         deps.db.conn, "info", "account_proxy_mode",
         account_id=account_id, mode=form.get("mode", ""),
     )
     fresh = account_repo.get_account(deps.db.conn, account_id) or account
-    return _view(request, deps, fresh, notice="Режим сети аккаунта сохранён")
+    return _edit_view(request, deps, fresh, notice="Режим сети аккаунта сохранён")
 
 
 @router.post("/{account_id}/proxy/add", response_class=HTMLResponse)
@@ -444,14 +549,14 @@ async def add_proxy(
         )
         proxy_repo.add_proxy(deps.db, deps.vault, account_id, spec)
     except HolderError as exc:
-        return _view(request, deps, account, status=400, error=describe_error(exc))
+        return _edit_view(request, deps, account, status=400, error=describe_error(exc))
     log_event(
         deps.db.conn, "info", "account_proxy_added",
         account_id=account_id, protocol=spec.protocol,
         host=spec.host, port=spec.port,
     )
     fresh = account_repo.get_account(deps.db.conn, account_id) or account
-    return _view(request, deps, fresh, notice=f"Прокси добавлен: {spec.label}")
+    return _edit_view(request, deps, fresh, notice=f"Прокси добавлен: {spec.label}")
 
 
 @router.post("/{account_id}/proxy/{proxy_id}/delete", response_class=HTMLResponse)
@@ -465,11 +570,11 @@ async def delete_proxy(
     try:
         proxy_repo.delete_proxy(deps.db, account_id, proxy_id)
     except HolderError as exc:
-        return _view(request, deps, account, status=400, error=describe_error(exc))
+        return _edit_view(request, deps, account, status=400, error=describe_error(exc))
     log_event(deps.db.conn, "info", "account_proxy_deleted",
               account_id=account_id, proxy_id=proxy_id)
     fresh = account_repo.get_account(deps.db.conn, account_id) or account
-    return _view(request, deps, fresh, notice="Прокси удалён")
+    return _edit_view(request, deps, fresh, notice="Прокси удалён")
 
 
 @router.post("/{account_id}/proxy/{proxy_id}/primary", response_class=HTMLResponse)
@@ -483,9 +588,9 @@ async def primary_proxy(
     try:
         proxy_repo.set_primary(deps.db, account_id, proxy_id)
     except HolderError as exc:
-        return _view(request, deps, account, status=400, error=describe_error(exc))
+        return _edit_view(request, deps, account, status=400, error=describe_error(exc))
     fresh = account_repo.get_account(deps.db.conn, account_id) or account
-    return _view(request, deps, fresh, notice="Основной прокси выбран")
+    return _edit_view(request, deps, fresh, notice="Основной прокси выбран")
 
 
 @router.post("/{account_id}/proxy/check-all", response_class=HTMLResponse)
@@ -501,18 +606,18 @@ async def check_all_proxies(
         )
     except HolderError as exc:
         fresh = account_repo.get_account(deps.db.conn, account_id) or account
-        return _view(request, deps, fresh, status=409, error=describe_error(exc))
+        return _edit_view(request, deps, fresh, status=409, error=describe_error(exc))
     failed = [item for item in results if not item["ok"]]
     log_event(deps.db.conn, "info", "account_proxies_checked",
               account_id=account_id, checked=len(results), failed=len(failed))
     fresh = account_repo.get_account(deps.db.conn, account_id) or account
     if failed:
-        return _view(
+        return _edit_view(
             request, deps, fresh, status=409,
             error=f"Проверено {len(results)}, не отвечают: {len(failed)}. "
                   "Подробности — в списке прокси.",
         )
-    return _view(
+    return _edit_view(
         request, deps, fresh,
         notice=f"Все прокси отвечают: {len(results)}",
     )
@@ -532,11 +637,11 @@ async def check_proxy(
         )
     except HolderError as exc:
         fresh = account_repo.get_account(deps.db.conn, account_id) or account
-        return _view(request, deps, fresh, status=409, error=describe_error(exc))
+        return _edit_view(request, deps, fresh, status=409, error=describe_error(exc))
     log_event(deps.db.conn, "info", "account_proxy_checked",
               account_id=account_id, proxy_id=proxy_id, ok=True)
     fresh = account_repo.get_account(deps.db.conn, account_id) or account
-    return _view(request, deps, fresh, notice=f"Прокси отвечает: {label}")
+    return _edit_view(request, deps, fresh, notice=f"Прокси отвечает: {label}")
 
 
 @router.post("/{account_id}/customize", response_class=HTMLResponse)
@@ -556,9 +661,9 @@ async def customize(
             note=form.get("custom_note"),
         )
     except HolderError as exc:
-        return _view(request, deps, account, status=400, error=describe_error(exc))
+        return _edit_view(request, deps, account, status=400, error=describe_error(exc))
     fresh = account_repo.get_account(deps.db.conn, account_id) or account
-    return _view(request, deps, fresh, notice="Отображение сохранено")
+    return _edit_view(request, deps, fresh, notice="Отображение сохранено")
 
 
 @router.post("/{account_id}/regdate", response_class=HTMLResponse)
@@ -575,10 +680,10 @@ async def set_reg_date(
     try:
         stored = regdate_repo.set_manual(deps.db, account_id, form.get("reg_date", ""))
     except HolderError as exc:
-        return _view(request, deps, account, status=400, error=describe_error(exc))
+        return _edit_view(request, deps, account, status=400, error=describe_error(exc))
     fresh = account_repo.get_account(deps.db.conn, account_id) or account
     notice = "Дата регистрации сохранена" if stored else "Дата сброшена: определится при синхронизации"
-    return _view(request, deps, fresh, notice=notice)
+    return _edit_view(request, deps, fresh, notice=notice)
 
 
 @router.post("/{account_id}/code", response_class=HTMLResponse)
@@ -765,10 +870,10 @@ async def folder_assign(
     try:
         changed = assignment_repo.assign(deps.db, account_id, _folder_id(form.get("folder_id")))
     except HolderError as exc:
-        return _view(request, deps, account, status=400, error=describe_error(exc))
+        return _edit_view(request, deps, account, status=400, error=describe_error(exc))
     fresh = account_repo.get_account(deps.db.conn, account_id) or account
     notice = "Папка изменена" if changed else "Аккаунт уже в этой папке"
-    return _view(request, deps, fresh, notice=notice)
+    return _edit_view(request, deps, fresh, notice=notice)
 
 
 @router.post("/{account_id}/folders/{folder_id}/delete", response_class=HTMLResponse)
@@ -784,14 +889,18 @@ async def folder_unassign(
     removed = assignment_repo.unassign(deps.db, account_id, folder_id)
     fresh = account_repo.get_account(deps.db.conn, account_id) or account
     notice = "Аккаунт убран из папки" if removed else "Этой папки у аккаунта нет"
-    return _view(request, deps, fresh, notice=notice)
+    return _edit_view(request, deps, fresh, notice=notice)
 
 
 @router.post("/{account_id}/delete")
 async def delete_account(
     request: Request, account_id: int, deps: AppDeps = Depends(get_deps)
 ) -> Response:
-    """Удалить аккаунт после подтверждения номером или username."""
+    """Удалить аккаунт после подтверждения номером или username.
+
+    Аккаунт стирается из базы полностью; в журнале остаётся только факт
+    удаления с id, без ссылки на несуществующую строку.
+    """
     form = await read_form(request)
     account = account_or_404(deps.db, account_id)
     confirm = form.get("confirm", "")
@@ -799,13 +908,13 @@ async def delete_account(
     try:
         account_repo.verify_deletion(account, confirm)
     except ConflictError as exc:
-        return _view(request, deps, account, status=400, error=describe_error(exc))
+        return _edit_view(request, deps, account, status=400, error=describe_error(exc))
 
     await deps.auth.discard(account_id)
     account_repo.soft_delete(deps.db, account_id, confirm)
     if deps.avatar_store is not None:
         deps.avatar_store.remove(account_id)
-    log_event(deps.db.conn, "info", "account_deleted", account_id=account_id)
+    log_event(deps.db.conn, "info", "account_deleted", removed_id=account_id)
     return RedirectResponse("/accounts", status_code=303)
 
 

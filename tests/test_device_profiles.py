@@ -83,7 +83,10 @@ def test_delete_releases_profile(db, vault, tmp_path):
     repo.soft_delete(db, result.account_id, row["phone"])
     profile = device_profiles.get_profile(db.conn, profile_id)
     assert profile["state"] == "free"
-    assert repo.get_account(db.conn, result.account_id)["device_profile_id"] is None
+    assert repo.get_account(db.conn, result.account_id) is None
+    assert db.conn.execute(
+        "SELECT 1 FROM account_tombstones WHERE account_id = ?", (result.account_id,)
+    ).fetchone() is not None
 
 
 def test_guard_finds_account_without_profile(db, vault):

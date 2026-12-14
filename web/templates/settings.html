@@ -6,6 +6,15 @@
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 {% if notice %}<p class="notice">{{ notice }}</p>{% endif %}
 
+<nav class="settings-tabs" role="tablist" aria-label="Разделы настроек" data-settings-tabs>
+  <button type="button" class="settings-tab" role="tab" data-settings-tab="look">Оформление</button>
+  <button type="button" class="settings-tab" role="tab" data-settings-tab="access">Доступ</button>
+  {% if viewer_admin %}<button type="button" class="settings-tab" role="tab" data-settings-tab="network">Сеть</button>{% endif %}
+  {% if is_admin %}<button type="button" class="settings-tab" role="tab" data-settings-tab="sync">Синхронизация</button>{% endif %}
+  {% if is_admin %}<button type="button" class="settings-tab" role="tab" data-settings-tab="alerts">Уведомления</button>{% endif %}
+  {% if viewer_admin or is_admin %}<button type="button" class="settings-tab" role="tab" data-settings-tab="data">Данные</button>{% endif %}
+</nav>
+
 {% set hints = {
   "direct": "Системная сеть как есть. Если на телефоне включён VPN, он подхватится сам.",
   "tun0": "Трафик идёт через VPN-интерфейс. Панель проверяет, что туннель поднят.",
@@ -13,6 +22,7 @@
   "socks5": "Локальный SOCKS5-прокси, адрес вида host:port."
 } %}
 
+<div class="settings-group" data-settings-group="look">
 <section class="panel wide" id="theme-panel">
   <h2>Оформление</h2>
   <p class="muted small">Тема применяется сразу и запоминается в этом браузере. Базу данных она не затрагивает.</p>
@@ -38,6 +48,7 @@
     <span class="muted small">Палитра строится по цвету и применяется без перезагрузки.</span>
   </div>
 </section>
+</div>
 
 {% set cap_hints = {
   "write": "Добавлять, менять и удалять аккаунты, папки и импорт.",
@@ -48,6 +59,7 @@
 } %}
 
 {% if viewer_admin and auth_enabled %}
+<div class="settings-group" data-settings-group="access">
 <section class="panel wide" id="token-panel">
   <h2>Токен входа</h2>
   <p class="muted small">
@@ -73,8 +85,10 @@
     </div>
   </form>
 </section>
+</div>
 {% endif %}
 
+<div class="settings-group" data-settings-group="access">
 {% if viewer_admin %}
 <section class="panel wide" id="guests-panel" data-csrf="{{ csrf }}">
   <h2>Права гостей</h2>
@@ -117,8 +131,10 @@
   </ul>
 </section>
 {% endif %}
+</div>
 
 {% if is_admin %}
+<div class="settings-group" data-settings-group="access">
 <section class="panel wide" id="access-panel" data-access-open="{{ '1' if access_open else '0' }}" data-csrf="{{ csrf }}">
   <h2>Внешний доступ</h2>
   <p class="muted small">
@@ -147,7 +163,9 @@
   </div>
   {% if not access_can_open %}<p class="warn">Открыть нельзя: вход по токену выключен (AUTH_ENABLED=false).</p>{% endif %}
 </section>
+</div>
 
+<div class="settings-group" data-settings-group="sync">
 <section class="panel wide" id="syncstart-panel" data-on="{{ '1' if sync_on_start else '0' }}" data-csrf="{{ csrf }}">
   <h2>Синхронизация при запуске</h2>
   <p class="muted small">
@@ -198,7 +216,9 @@
     <button type="submit">Сохранить расписание</button>
   </form>
 </section>
+</div>
 
+<div class="settings-group" data-settings-group="alerts">
 <section class="panel wide" id="alerts-panel" data-status-url="/settings/alerts.json">
   <h2>Уведомления в Telegram</h2>
   <p class="muted small">
@@ -310,9 +330,11 @@
   <p class="muted small">После смены сети панели перезапустите панель или сохраните токен ещё раз. Команды бота: <code>/status</code> — сводка, <code>/stop</code> — выключить уведомления. Коды входа и сессии в сообщения не попадают.</p>
   {% endif %}
 </section>
+</div>
 {% endif %}
 
 {% if viewer_admin %}
+<div class="settings-group" data-settings-group="network">
 <section class="panel">
   <h2>Сеть</h2>
   <p class="muted small">
@@ -385,8 +407,10 @@
   <p class="muted small">Система не отдаёт список интерфейсов. Это нормально для Android: ориентируйтесь на проверку соединения.</p>
   {% endif %}
 </section>
+</div>
 
 {% if checked %}
+<div class="settings-group" data-settings-group="network">
 <section class="panel wide">
   <h2>Результат проверки</h2>
   <p class="{{ 'ok' if checked.ok else 'error' }}">
@@ -406,8 +430,10 @@
   <p class="warn">{{ checked.recommendation }}</p>
   {% endif %}
 </section>
+</div>
 {% endif %}
 
+<div class="settings-group" data-settings-group="data">
 <section class="panel wide">
   <h2>Перенос и резервные копии</h2>
   <p class="muted small">
@@ -447,9 +473,10 @@
   </ul>
   {% endif %}
 </section>
-
+</div>
 
 {% if is_admin %}
+<div class="settings-group" data-settings-group="data">
 <section class="panel wide" id="storage-panel">
   <h2>Хранение и сессии</h2>
   <p class="muted small">
@@ -483,7 +510,9 @@
     <button type="submit">Сохранить</button>
   </form>
 </section>
+</div>
 
+<div class="settings-group" data-settings-group="data">
 <section class="panel wide" id="limits-panel">
   <h2>Лимиты</h2>
   <p class="muted small">
@@ -507,7 +536,9 @@
     </div>
   </form>
 </section>
+</div>
 
+<div class="settings-group" data-settings-group="data">
 <section class="panel wide" id="maintenance-panel">
   <h2>Обслуживание базы</h2>
   <p class="muted small">Работает автоматически в тихие часы и когда нет активных задач. Перед VACUUM создаётся бэкап.</p>
@@ -540,7 +571,9 @@
     <a class="button secondary" href="/diagnostics">Открыть диагностику</a>
   </div>
 </section>
+</div>
 
+<div class="settings-group" data-settings-group="alerts">
 <section class="panel wide" id="error-alerts-panel">
   <h2>Уведомления об ошибках</h2>
   <form method="post" action="/settings/notifications" class="stack">
@@ -568,6 +601,7 @@
     <button type="submit">Сохранить</button>
   </form>
 </section>
+</div>
 
 <p class="muted small">Holder Sfera <strong>v{{ app_version }}</strong> · парсер TData <strong>{{ parser_version }}</strong></p>
 {% endif %}

@@ -3,10 +3,9 @@
 {% set real_name = ((acc.first_name or "") ~ " " ~ (acc.last_name or ""))|trim %}
 {% set shown_name = acc.custom_name or real_name or acc.phone %}
 {% set auth_ru = {'READY': 'авторизован', 'AWAIT_CODE': 'ждём код', 'AWAIT_PASSWORD': 'ждём пароль', 'ERROR': 'ошибка', 'CANCELLED': 'отменён', 'NEW': 'новый'} %}
-<h1>{% if acc.custom_emoji %}{{ acc.custom_emoji }} {% endif %}{{ shown_name }}</h1>
-{% if acc.custom_tag %}<p><span class="badge">{{ acc.custom_tag }}</span></p>{% endif %}
 {% set src_label = {'phone': 'номер', 'string': 'строка', 'session_file': 'файл', 'tdata': 'TData'}.get(acc.source_type, acc.source_type) %}
-{% if src_label %}<p><span class="badge" title="Источник аккаунта">{{ src_label }}</span></p>{% endif %}
+<h1>{% if acc.custom_emoji %}{{ acc.custom_emoji }} {% endif %}{{ shown_name }}</h1>
+<p class="muted small"><a href="/accounts">← Все аккаунты</a>{% if acc.custom_tag %} · <span class="badge">{{ acc.custom_tag }}</span>{% endif %}{% if src_label %} <span class="badge" title="Источник аккаунта">{{ src_label }}</span>{% endif %}</p>
 
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 {% if notice %}<p class="notice">{{ notice }}</p>{% endif %}
@@ -54,8 +53,7 @@
       <th>Дата регистрации</th>
       <td>
         {% if reg.text %}
-        <span title="Приблизительно: по первому доступному сообщению чата Telegram{% if reg.manual %}, введено вручную{% endif %}">{{ reg.text }}</span>
-        {% if reg.days_text %}<span class="muted small"{% if reg.days is not none %} title="{{ reg.days }} дн."{% endif %}> · {{ reg.days_text }} назад</span>{% endif %}
+        <span title="Приблизительно: по первому доступному сообщению чата Telegram{% if reg.days is not none %} · {{ reg.days }} дн.{% endif %}{% if reg.manual %}, введено вручную{% endif %}">{{ reg.text }}</span>
         {% if reg.manual %}<span class="muted small"> · вручную</span>{% endif %}
         {% elif reg.error %}
         <span class="error reg-err">{{ reg.error }}</span>
@@ -67,167 +65,25 @@
       </td>
     </tr>
     <tr><th>Добавлен</th><td>{{ t(acc.created_at, 'both') }}</td></tr>
+    <tr><th>Папки</th><td>{% for f in assigned %}<span class="badge">{{ f.label }}</span> {% else %}<span class="muted">—</span>{% endfor %}</td></tr>
     {% if acc.retry_after %}<tr><th>Пауза</th><td class="warn">{{ acc.retry_after }} с (FLOOD_WAIT)</td></tr>{% endif %}
     {% if acc.last_error %}<tr><th>Ошибка</th><td class="error">{{ acc.last_error }}</td></tr>{% endif %}
   </table>
   <details class="account-menu">
     <summary aria-label="Меню аккаунта">⋮</summary>
     <div class="menu-body">
+      <a href="/accounts/{{ acc.id }}/data">Полные данные</a>
       <a href="/send?account={{ acc.id }}">Отправить сообщение</a>
-      <a href="#folders">Папки</a>
-      <a href="#customize">Настроить отображение</a>
-      <a href="#proxies">Прокси</a>
-      <a href="#regdate">Дата регистрации</a>
-      {% if acc.auth_state == 'READY' %}<a href="#export">Экспорт сессии</a>{% endif %}
-      <a href="#delete">Удалить аккаунт</a>
+      <a href="/accounts/{{ acc.id }}/edit#customize">Настроить отображение</a>
+      <a href="/accounts/{{ acc.id }}/edit#folders">Папки</a>
+      <a href="/accounts/{{ acc.id }}/edit#proxies">Прокси</a>
+      <a href="/accounts/{{ acc.id }}/edit#regdate">Дата регистрации</a>
+      <a href="/accounts/{{ acc.id }}/edit#sessions">Сессии</a>
+      <a href="/accounts/{{ acc.id }}/edit#export">Экспорт сессии</a>
+      <a href="/accounts/{{ acc.id }}/edit#delete" class="danger">Удалить аккаунт</a>
     </div>
   </details>
 </div>
-
-<details class="card wide customize" id="customize">
-  <summary>Настроить отображение</summary>
-  <form method="post" action="/accounts/{{ acc.id }}/customize" class="stack">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>Имя в панели
-      <input name="custom_name" maxlength="64" value="{{ acc.custom_name or '' }}" placeholder="Аккаунт для рассылок">
-    </label>
-    <label>Эмодзи
-      <input name="custom_emoji" maxlength="16" value="{{ acc.custom_emoji or '' }}" placeholder="🤖">
-    </label>
-    <label>Метка
-      <input name="custom_tag" maxlength="32" value="{{ acc.custom_tag or '' }}" placeholder="🟢 Активный">
-    </label>
-    <label>Цвет блока
-      <select name="custom_color">
-        <option value="">— без цвета —</option>
-        {% for value, title in [('#ef6b6b', 'Красный'), ('#35c58a', 'Зелёный'), ('#4f8cff', 'Синий'), ('#8b94a7', 'Серый')] %}
-        <option value="{{ value }}" {% if acc.custom_color == value %}selected{% endif %}>{{ title }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <label>Заметка
-      <textarea name="custom_note" maxlength="500" rows="3" placeholder="Не трогать до пятницы">{{ acc.custom_note or '' }}</textarea>
-    </label>
-    <button type="submit">Сохранить</button>
-  </form>
-</details>
-
-<details class="card wide customize" id="proxies">
-  <summary>Прокси аккаунта{% if proxy_mode == 'account' %} · свой список{% else %} · сеть панели{% endif %}</summary>
-  <p class="muted small">Режим сети определяет, куда идут вызовы Telegram для этого аккаунта. В режиме «список аккаунта» основной прокси пробуется первым, при сбое подключение идёт через следующий.</p>
-  <form method="post" action="/accounts/{{ acc.id }}/proxy/mode" class="stack">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label><input type="radio" name="mode" value="panel" {% if proxy_mode != 'account' %}checked{% endif %}> Сеть панели</label>
-    <label><input type="radio" name="mode" value="account" {% if proxy_mode == 'account' %}checked{% endif %}> Список аккаунта</label>
-    <button type="submit">Сохранить режим</button>
-  </form>
-
-  <h3>Список прокси</h3>
-  {% if proxies and proxy_api %}
-  <form method="post" action="/accounts/{{ acc.id }}/proxy/check-all" class="inline">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button class="secondary mini" type="submit">Проверить все прокси</button>
-  </form>
-  {% endif %}
-  {% if proxies %}
-  <ul class="list">
-    {% for p in proxies %}
-    <li>
-      <span class="name">{{ p.protocol_title }} {{ p.host }}:{{ p.port }}{% if p.primary %} · основной{% endif %}</span>
-      {% if p.last_ok_at %}<span class="badge ready">отвечал</span>{% endif %}
-      {% if p.username %}<span class="muted small">логин {{ p.username }}</span>{% endif %}
-      {% if p.has_secret %}<span class="muted small">секрет сохранён</span>{% endif %}
-      {% if p.last_error %}<span class="error small">{{ p.last_error }}</span>{% endif %}
-      <span class="muted small">проверен: {% if p.last_checked_at %}{{ t(p.last_checked_at) }}{% else %}ещё нет{% endif %}</span>
-      <div class="actions">
-        {% if not p.primary %}
-        <form method="post" action="/accounts/{{ acc.id }}/proxy/{{ p.id }}/primary" class="inline">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-          <button class="link" type="submit">Сделать основным</button>
-        </form>
-        {% endif %}
-        {% if proxy_api %}
-        <form method="post" action="/accounts/{{ acc.id }}/proxy/{{ p.id }}/check" class="inline">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-          <button class="link" type="submit">Проверить</button>
-        </form>
-        {% endif %}
-        <form method="post" action="/accounts/{{ acc.id }}/proxy/{{ p.id }}/delete" class="inline">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-          <button class="link" type="submit">Удалить</button>
-        </form>
-      </div>
-    </li>
-    {% endfor %}
-  </ul>
-  {% else %}
-  <p class="muted">Прокси пока нет. Добавьте хотя бы один, чтобы включить режим аккаунта.</p>
-  {% endif %}
-
-  <h3>Добавить прокси</h3>
-  <form method="post" action="/accounts/{{ acc.id }}/proxy/add" class="stack">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>Протокол
-      <select name="protocol">
-        <option value="socks5">SOCKS5</option>
-        <option value="socks4">SOCKS4</option>
-        <option value="http">HTTP</option>
-        <option value="mtproxy">MTProxy</option>
-      </select>
-    </label>
-    <label>Сервер
-      <input name="host" required placeholder="host:port или socks5://user:pass@host:port" autocomplete="off" spellcheck="false">
-    </label>
-    <label>Порт <input name="port" inputmode="numeric" placeholder="1080" autocomplete="off"></label>
-    <label>Логин <input name="username" autocomplete="off" spellcheck="false" placeholder="необязательно"></label>
-    <label>Пароль <input name="password" type="password" autocomplete="new-password" placeholder="необязательно"></label>
-    <label>Секрет MTProxy <input name="secret" type="password" autocomplete="new-password" spellcheck="false" placeholder="только для MTProxy"></label>
-    <p class="muted small">Можно вставить ссылку <code>socks5://…</code>, <code>http://…</code> или <code>tg://proxy?…</code> в поле «Сервер»: протокол, логин, пароль и порт возьмутся из неё. HTTPS-прокси пока не поддерживаются.</p>
-    <button type="submit">Добавить прокси</button>
-  </form>
-</details>
-
-<details class="card wide customize" id="regdate"{% if reg.error %} open{% endif %}>
-  <summary>Дата регистрации{% if reg.error %} · не определена{% endif %}</summary>
-  <form method="post" action="/accounts/{{ acc.id }}/regdate" class="stack">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>Ввести вручную
-      <input name="reg_date" maxlength="20" value="{{ reg.value }}" placeholder="14.03.2024 09:12" autocomplete="off">
-    </label>
-    <p class="muted small">Время по UTC, часы можно не указывать. Значение остаётся приблизительным и показывается с «~». Пустое поле сбрасывает дату: при следующей синхронизации она определится заново.</p>
-    <button type="submit">Сохранить</button>
-  </form>
-</details>
-
-<h2 id="folders">Папки</h2>
-{% if assigned %}
-<ul class="list">
-  {% for f in assigned %}
-  <li>
-    <span class="name">{{ f.label }}</span>
-    <form method="post" action="/accounts/{{ acc.id }}/folders/{{ f.id }}/delete" class="inline">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="link" type="submit">Убрать</button>
-    </form>
-  </li>
-  {% endfor %}
-</ul>
-{% else %}
-<p class="muted">Аккаунт пока не в папке.</p>
-{% endif %}
-
-{% if available %}
-<form method="post" action="/accounts/{{ acc.id }}/folders" class="row">
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  <select name="folder_id" required>
-    <option value="">— выберите папку —</option>
-    {% for f in available %}<option value="{{ f.id }}">{{ f.label }}</option>{% endfor %}
-  </select>
-  <button class="secondary" type="submit">{% if assigned %}Переместить{% else %}Поместить в папку{% endif %}</button>
-</form>
-{% elif not assigned %}
-<p class="muted small">Сначала создайте папку на странице <a href="/folders">Папки</a>.</p>
-{% endif %}
 
 {% if acc.auth_state == 'AWAIT_CODE' %}
 <h2>Код из Telegram</h2>
@@ -286,6 +142,8 @@
 {% endif %}
 
 <div class="actions">
+  <a class="button secondary" href="/accounts/{{ acc.id }}/edit">Редактировать</a>
+  <a class="button secondary" href="/accounts/{{ acc.id }}/data">Полные данные</a>
   {% if acc.auth_state in ('AWAIT_CODE', 'AWAIT_PASSWORD', 'NEW', 'ERROR') %}
   <form method="post" action="/accounts/{{ acc.id }}/restart" class="inline">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -300,31 +158,6 @@
   {% endif %}
 </div>
 
-<h2 id="delete">Удаление</h2>
-<p class="muted small">Введите номер или username, чтобы подтвердить. Сессия будет стёрта безвозвратно.</p>
-<form method="post" action="/accounts/{{ acc.id }}/delete" class="stack">
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  <input name="confirm" placeholder="{{ acc.phone }}" required>
-  <button class="danger" type="submit">Удалить аккаунт</button>
-</form>
-
-{% if acc.auth_state == 'READY' %}
-<h2 id="export">Экспорт сессии</h2>
-<p class="muted small">Файл <code>.session</code> даёт полный доступ к аккаунту: храните его отдельно и не передавайте посторонним. Для входа в другом клиенте понадобятся ваши API ID и API Hash.</p>
-<form method="post" action="/accounts/{{ acc.id }}/session" data-no-spa>
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  <button class="secondary" type="submit">Скачать .session</button>
-</form>
-{% endif %}
-
-{% if acc.auth_state == 'READY' and sessions_available %}
-<h2 id="sessions">Сессии</h2>
-<section class="sessions" data-sessions="/accounts/{{ acc.id }}/sessions" data-revoke="/accounts/{{ acc.id }}/sessions/revoke" data-csrf="{{ csrf }}">
-  <p class="muted small">Устройства и приложения, где открыт этот аккаунт. Текущую сессию панели завершить нельзя.</p>
-  <button type="button" class="secondary" data-sessions-load>Загрузить сессии</button>
-  <div class="sess-list" aria-live="polite"></div>
-</section>
-{% endif %}
 <script>
 (function(){
   var button=document.querySelector('[data-apply-profile]');

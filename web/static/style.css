@@ -1376,3 +1376,56 @@ input[type=radio]:checked{animation:checkPop .26s var(--ease-out)}
 .modal-back.closing{animation:fadeOut .17s var(--ease) forwards}
 @keyframes modalOut{to{opacity:0;transform:translate(-50%,-50%) scale(.96)}}
 @keyframes fadeOut{to{opacity:0}}
+
+/* ============================================================
+   24. Настройки-вкладки, редактирование аккаунта, полные данные
+   ============================================================ */
+.settings-tabs{
+  position:sticky;top:calc(72px + env(safe-area-inset-top));z-index:30;
+  display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 0 18px;padding:6px;
+  background:var(--glass);border:1px solid var(--line-soft);border-radius:999px;box-shadow:var(--shadow-sm);
+  -webkit-backdrop-filter:blur(16px) saturate(150%);backdrop-filter:blur(16px) saturate(150%);
+}
+.settings-tabs::-webkit-scrollbar{display:none}
+.settings-tab{
+  flex:none;min-height:38px;padding:0 16px;border-radius:999px;background:transparent;background-image:none;
+  color:var(--muted);border:1px solid transparent;box-shadow:none;font-size:.85rem;font-weight:550;white-space:nowrap;
+}
+.settings-tab:hover{color:var(--text);background:color-mix(in srgb,var(--text) 7%,transparent);filter:none;box-shadow:none}
+.settings-tab.on{color:var(--on);background:var(--accent);box-shadow:0 6px 16px -10px var(--accent-glow)}
+.settings-tab.on:hover{background:var(--accent);color:var(--on)}
+.settings-tab[hidden]{display:none}
+.settings-group>.panel{margin:0 0 18px}
+html.js .settings-group{display:none}
+html.js .settings-group.on{display:block;animation:settingsIn .32s var(--ease-out) backwards}
+@keyframes settingsIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media(min-width:900px){
+  body.page-settings main{display:block}
+  html.js .settings-group.on,
+  html:not(.js) .settings-group{display:grid;grid-template-columns:1fr 1fr;gap:0 18px;align-items:start}
+  .settings-group>.panel{grid-column:auto}
+  .settings-group>.panel.wide{grid-column:1/-1}
+}
+
+.edit-nav{
+  position:sticky;top:calc(72px + env(safe-area-inset-top));z-index:20;
+  display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px;padding:6px;
+  background:var(--glass);border:1px solid var(--line-soft);border-radius:999px;
+  -webkit-backdrop-filter:blur(16px) saturate(150%);backdrop-filter:blur(16px) saturate(150%);
+}
+.edit-nav a{padding:7px 12px;border-radius:999px;color:var(--muted);font-size:.82rem;font-weight:550;transition:color .2s var(--ease),background-color .2s var(--ease)}
+.edit-nav a:hover{color:var(--text);background:color-mix(in srgb,var(--text) 7%,transparent)}
+main [id]{scroll-margin-top:calc(140px + env(safe-area-inset-top))}
+.danger-zone>summary{color:var(--err)}
+.account-menu .menu-body a.danger{color:var(--err)}
+
+.data-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.data-head h2{margin:0}
+.secret-box{display:grid;gap:10px;margin:12px 0 16px;padding:14px;border:1px solid var(--line-soft);border-radius:var(--r-md);background:var(--field)}
+.secret-row{display:grid;grid-template-columns:minmax(120px,170px) minmax(0,1fr) auto;gap:10px;align-items:center}
+.secret-label{color:var(--muted);font-size:.78rem}
+.secret-value,.secret-value-plain{display:block;min-width:0;padding:8px 10px;border-radius:8px;background:var(--raise);font:.74rem/1.45 var(--mono);word-break:break-all;overflow-wrap:anywhere}
+.secret-value{filter:blur(5px);user-select:none;transition:filter .25s var(--ease)}
+.secret-box.revealed .secret-value{filter:none;user-select:all}
+.secret-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+@media(max-width:560px){.secret-row{grid-template-columns:1fr;gap:4px}}

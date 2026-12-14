@@ -116,8 +116,10 @@ def test_soft_delete_removes_proxy_secrets(db, vault, ready_account):
     repo.soft_delete(db, ready_account, "+79991234567")
 
     assert db.conn.execute("SELECT COUNT(*) FROM account_proxies").fetchone()[0] == 0
-    account = repo.get_account(db.conn, ready_account)
-    assert account["proxy_mode"] == "panel" and account["proxy_id"] is None
+    assert repo.get_account(db.conn, ready_account) is None
+    assert db.conn.execute(
+        "SELECT 1 FROM account_tombstones WHERE account_id = ?", (ready_account,)
+    ).fetchone() is not None
 
 
 def test_secret_aad_is_bound_to_proxy(db, vault, ready_account):
@@ -213,7 +215,7 @@ def test_account_page_and_routes(db, vault, tmp_path, ready_account):
     client = TestClient(app, base_url="http://127.0.0.1:8081", follow_redirects=False)
     login(client)
 
-    page = client.get(f"/accounts/{ready_account}").text
+    page = client.get(f"/accounts/{ready_account}/edit").text
     assert "Прокси аккаунта" in page and "Добавить прокси" in page
 
     added = client.post(

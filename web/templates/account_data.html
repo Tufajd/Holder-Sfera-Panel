@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}Полные данные · {{ acc.custom_name or ((acc.first_name or "") ~ " " ~ (acc.last_name or ""))|trim or acc.phone }} · Holder Sfera{% endblock %}
+{% block content %}
+{% set real_name = ((acc.first_name or "") ~ " " ~ (acc.last_name or ""))|trim %}
+{% set shown_name = acc.custom_name or real_name or acc.phone %}
+{% set src_label = {'phone': 'номер', 'string': 'строка', 'session_file': 'файл', 'tdata': 'TData'}.get(acc.source_type, acc.source_type) %}
+{% set auth_ru = {'READY': 'авторизован', 'AWAIT_CODE': 'ждём код', 'AWAIT_PASSWORD': 'ждём пароль', 'ERROR': 'ошибка', 'CANCELLED': 'отменён', 'NEW': 'новый'} %}
+<h1>Полные данные</h1>
+<p class="muted small">
+  <a href="/accounts/{{ acc.id }}">← {{ shown_name }}</a> ·
+  <a href="/accounts/{{ acc.id }}/edit">Редактировать</a>
+</p>
+
+<section class="panel wide data-credentials">
+  <div class="data-head">
+    <h2>Ключи и сессия</h2>
+    {% if credentials.available %}
+    <span class="badge {{ 'ready' if credentials.valid else 'error' }}">{{ 'данные валидны' if credentials.valid else 'данные не валидны' }}</span>
+    {% endif %}
+  </div>
+  {% if credentials.available %}
+  <p class="muted small">
+    Ключ {{ credentials.key_bytes }} байт · DC {{ credentials.dc_id }}
+    {% if not credentials.dc_matches %} · <span class="error">DC не совпадает с сохранённым при авторизации ({{ acc.session_dc }})</span>{% endif %}
+    · взято из сохранённой сессии аккаунта
+  </p>
+  <div class="secret-box" data-secret-box>
+    <div class="secret-row">
+      <span class="secret-label">Auth Key (HEX)</span>
+      <code class="secret-value" data-secret>{{ credentials.auth_key_hex }}</code>
+      <button type="button" class="mini secondary" data-copy="{{ credentials.auth_key_hex }}" title="Скопировать Auth Key">Копировать</button>
+    </div>
+    <div class="secret-row">
+      <span class="secret-label">DC ID</span>
+      <code class="secret-value-plain">{{ credentials.dc_id }}</code>
+      <button type="button" class="mini secondary" data-copy="{{ credentials.dc_id }}" title="Скопировать DC ID">Копировать</button>
+    </div>
+    <div class="secret-row">
+      <span class="secret-label">Auth Key (HEX):DC ID</span>
+      <code class="secret-value" data-secret>{{ credentials.combined }}</code>
+      <button type="button" class="mini secondary" data-copy="{{ credentials.combined }}" title="Скопировать пару">Копировать</button>
+    </div>
+    <div class="secret-row">
+      <span class="secret-label">Session String</span>
+      <code class="secret-value" data-secret>{{ credentials.session_string }}</code>
+      <button type="button" class="mini secondary" data-copy="{{ credentials.session_string }}" title="Скопировать строку сессии">Копировать</button>
+    </div>
+    <div class="secret-actions">
+      <button type="button" class="mini secondary" data-reveal aria-pressed="false">Показать</button>
+      {% if acc.auth_state == 'READY' %}
+      <form method="post" action="/accounts/{{ acc.id }}/session" class="inline" data-no-spa>
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="mini secondary" type="submit">Скачать .session</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  <table class="kv">
+    <tr><th>Пароль</th><td>не хранится в панели (2FA-пароль и локальный пароль TData) — сессия работает без него</td></tr>
+    <tr><th>Ключ зафиксирован</th><td>{% if acc.synced_at %}{{ t(acc.synced_at, 'both') }}{% else %}при авторизации{% endif %}</td></tr>
+  </table>
+  <p class="muted small">
+    Auth Key выдаёт Telegram при входе, DC фиксируется при авторизации — дальше они не меняются.
+    Значения читаются из сохранённой сессии, поэтому всегда совпадают с аккаунтом.
+  </p>
+  {% else %}
+  <p class="warn">{{ credentials.error }}</p>
+  {% endif %}
+</section>
+
+<section class="panel wide">
+  <h2>Основное</h2>
+  <table class="kv">
+    <tr><th>Телефон</th><td>{{ acc.phone }}</td></tr>
+    <tr><th>Telegram ID</th><td>{{ acc.tg_user_id or "—" }}</td></tr>
+    <tr><th>Username</th><td>{% if acc.username %}@{{ acc.username }}{% else %}—{% endif %}</td></tr>
+    <tr><th>Имя</th><td>{{ acc.first_name or "—" }}</td></tr>
+    <tr><th>Фамилия</th><td>{{ acc.last_name or "—" }}</td></tr>
+    <tr><th>Имя в Telegram</th><td>{{ real_name or "—" }}</td></tr>
+    <tr><th>Статус</th><td><span class="badge {{ state.status }}">{{ state.label }}</span>{% if state.quarantine %} <span class="badge q-tag">карантин</span>{% endif %}<span class="muted small"> · {{ state.reason }}</span></td></tr>
+    <tr><th>Авторизация</th><td>{{ auth_ru.get(acc.auth_state, acc.auth_state) }}{% if state.last_check_at %} · последняя проверка {{ t(state.last_check_at) }}{% endif %}</td></tr>
+    <tr><th>Добавлен</th><td>{{ t(acc.created_at, 'both') }}</td></tr>
+    <tr><th>Источник</th><td>{{ src_label or "—" }}</td></tr>
+    <tr><th>Синхронизация</th><td>{% if acc.synced_at %}{{ t(acc.synced_at, 'both') }}{% else %}никогда{% endif %}</td></tr>
+    <tr>
+      <th>Дата регистрации</th>
+      <td>{% if reg.text %}{{ reg.text }}{% if reg.manual %} <span class="muted small">· вручную</span>{% endif %}{% elif acc.auth_state == 'READY' %}<span class="muted">определится при синхронизации</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+    </tr>
+    <tr>
+      <th>Ограничения</th>
+      <td>
+        {% if acc.spam_state == 'free' %}<span class="badge ready">нет</span>
+        {% elif acc.spam_state == 'limited' %}<span class="badge error">ограничен</span>
+        {% elif acc.spam_state %}<span class="badge">{{ acc.spam_state }}</span>
+        {% else %}<span class="muted">не проверялись</span>{% endif %}
+        {% if acc.spam_checked_at %}<span class="muted small"> · проверено {{ t(acc.spam_checked_at, 'both') }}</span>{% endif %}
+        {% if acc.spam_details %}<div class="muted small">Ответ @SpamBot: {{ acc.spam_details }}</div>{% endif %}
+      </td>
+    </tr>
+    <tr><th>Соединение</th><td>{% if proxy_mode == 'account' %}прокси аккаунта{% else %}сеть панели{% endif %}</td></tr>
+    <tr><th>Папки</th><td>{% for f in folders %}<span class="badge">{{ f.label }}</span> {% else %}<span class="muted">—</span>{% endfor %}</td></tr>
+    {% if acc.custom_tag %}<tr><th>Метка</th><td>{{ acc.custom_tag }}</td></tr>{% endif %}
+    {% if acc.custom_note %}<tr><th>Заметка</th><td>{{ acc.custom_note }}</td></tr>{% endif %}
+    {% if acc.last_error %}<tr><th>Последняя ошибка</th><td class="error">{{ acc.last_error }}</td></tr>{% endif %}
+    <tr><th>ID в базе</th><td>{{ acc.id }}</td></tr>
+    <tr><th>Обновлён</th><td>{{ t(acc.updated_at, 'both') }}</td></tr>
+  </table>
+</section>
+
+<section class="panel wide">
+  <h2>Устройство</h2>
+  {% if device %}
+  <table class="kv">
+    <tr><th>Профиль</th><td>{{ device.name }}</td></tr>
+    <tr><th>Платформа</th><td>{{ device.platform }}</td></tr>
+    <tr><th>Модель</th><td>{{ device.device_model }}</td></tr>
+    <tr><th>Версия системы</th><td>{{ device.system_version }}</td></tr>
+    <tr><th>Версия приложения</th><td>{{ device.app_version }}</td></tr>
+    <tr><th>Язык</th><td>{{ device.lang_code }} · {{ device.system_lang_code }}</td></tr>
+    <tr><th>Применён</th><td>{{ 'да' if acc.device_profile_applied_at else 'ещё нет' }}</td></tr>
+  </table>
+  {% else %}
+  <p class="muted">Профиль устройства не назначен.</p>
+  {% endif %}
+</section>
+{% endblock %}

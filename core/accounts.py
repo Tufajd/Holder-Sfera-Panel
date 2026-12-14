@@ -464,7 +464,13 @@ def verify_deletion(row: sqlite3.Row, confirm: str) -> None:
 
 
 def soft_delete(db: Database, account_id: int, confirm: str) -> None:
-    """Пометить аккаунт удалённым и стереть сессию.
+    """Стереть аккаунт из базы целиком, оставив только отметку об удалении.
+
+    Строка `accounts` удаляется физически: каскадом уходят папки, прокси и
+    задачи аккаунта, ссылки в журнале обнуляются внешним ключом. Вместо
+    аккаунта в `account_tombstones` остаётся только id и время удаления —
+    без номера, имён, сессии и прочих данных. Номер и Telegram ID после
+    этого можно добавить заново.
 
     Args:
         db: Открытая база.
@@ -476,47 +482,15 @@ def soft_delete(db: Database, account_id: int, confirm: str) -> None:
     """
     with db.transaction() as tx:
         row = tx.execute(
-            "SELECT phone, username FROM accounts WHERE id = ? AND deleted_at IS NULL",
+            "SELECT phone, username, device_profile_id FROM accounts "
+            "WHERE id = ? AND deleted_at IS NULL",
             (account_id,),
         ).fetchone()
         if row is None:
             raise ConflictError("аккаунт не найден")
         verify_deletion(row, confirm)
-        tx.execute(
-            "DELETE FROM account_folders WHERE account_id = ?", (account_id,)
-        )
-        tx.execute(
-            "DELETE FROM account_proxies WHERE account_id = ?", (account_id,)
-        )
-        tx.execute(
-            """UPDATE jobs
-                  SET status = 'cancelled',
-                      error = COALESCE(error, 'аккаунт удалён'),
-                      finished_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-                WHERE account_id = ? AND status IN ('queued','running')""",
-            (account_id,),
-        )
-        profile_row = tx.execute(
-            "SELECT device_profile_id FROM accounts WHERE id = ?", (account_id,)
-        ).fetchone()
         profile_id = (
-            int(profile_row["device_profile_id"])
-            if profile_row is not None and profile_row["device_profile_id"] is not None
-            else None
-        )
-        tx.execute(
-            """UPDATE accounts
-                  SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
-                      auth_state = 'CANCELLED',
-                      session_enc = NULL,
-                      avatar_path = NULL,
-                      proxy_mode = 'panel',
-                      proxy_id = NULL,
-                      device_profile_id = NULL,
-                      device_profile_applied_at = NULL,
-                      updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-                WHERE id = ?""",
-            (account_id,),
+            int(row["device_profile_id"]) if row["device_profile_id"] is not None else None
         )
         if profile_id is not None:
             tx.execute(
@@ -532,6 +506,12 @@ def soft_delete(db: Database, account_id: int, confirm: str) -> None:
                 "VALUES (?, ?, 'released', 'account deleted', strftime('%s','now'))",
                 (profile_id, account_id),
             )
+        tx.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
+        tx.execute(
+            "INSERT INTO account_tombstones(account_id) VALUES (?) "
+            "ON CONFLICT(account_id) DO UPDATE SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')",
+            (account_id,),
+        )
 
 
 # поиск

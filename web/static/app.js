@@ -389,8 +389,11 @@
       if (Number.isNaN(date.getTime())) { return; }
       var mode = node.getAttribute('data-t') || 'rel';
       var abs = absFmt.format(date);
+      var rel = relTime(date);
       node.title = abs + ' · ' + raw;
-      node.textContent = mode === 'abs' ? abs : (mode === 'both' ? abs + ' · ' + relTime(date) : relTime(date));
+      if (mode === 'abs') { node.textContent = abs; }
+      else if (mode === 'both') { node.textContent = rel === abs ? abs : abs + ' · ' + rel; }
+      else { node.textContent = rel; }
     });
   }
 
@@ -768,6 +771,10 @@
     window.scrollTo(0, 0);
     enter(way);
     initPage();
+    if (window.location.hash) {
+      var anchor = document.getElementById(window.location.hash.slice(1));
+      if (anchor) { window.setTimeout(function () { anchor.scrollIntoView({ block: 'start' }); }, 80); }
+    }
     pollSig = '';
     schedulePoll(400);
   }
@@ -791,6 +798,9 @@
         }
         return response.text().then(function (html) {
           var final = response.url || url;
+          var hash = '';
+          try { hash = new URL(url, location.href).hash || ''; } catch (e) { hash = ''; }
+          if (hash && final.indexOf('#') === -1) { final += hash; }
           var changed = final !== location.href;
           render(html, final, kind, push !== false && (changed || !!options));
         });
@@ -2596,6 +2606,93 @@
     });
   }
 
+  /* ---------- вкладки настроек и копирование секретов ---------- */
+  var SETTINGS_TAB_KEY = 'holder.settingsTab';
+
+  function showSettingsTab(name, save) {
+    var groups = $$('[data-settings-group]');
+    if (!groups.length) { return; }
+    var names = groups.map(function (g) { return g.getAttribute('data-settings-group'); });
+    if (names.indexOf(name) === -1) { name = names[0]; }
+    groups.forEach(function (group) {
+      group.classList.toggle('on', group.getAttribute('data-settings-group') === name);
+    });
+    $$('[data-settings-tab]').forEach(function (tab) {
+      var on = tab.getAttribute('data-settings-tab') === name;
+      tab.classList.toggle('on', on);
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    if (save) { try { window.localStorage.setItem(SETTINGS_TAB_KEY, name); } catch (e) { /* без хранилища */ } }
+  }
+
+  function initSettingsTabs() {
+    var tabs = $$('[data-settings-tab]');
+    if (!tabs.length) { return; }
+    var names = $$('[data-settings-group]').map(function (g) { return g.getAttribute('data-settings-group'); });
+    tabs.forEach(function (tab) {
+      tab.hidden = names.indexOf(tab.getAttribute('data-settings-tab')) === -1;
+    });
+    var active = null;
+    var hash = (window.location.hash || '').replace('#', '');
+    if (hash) {
+      if (hash.indexOf('settings-') === 0) {
+        active = hash.slice(9);
+      } else {
+        var target = document.getElementById(hash);
+        var group = target && target.closest ? target.closest('[data-settings-group]') : null;
+        if (group) { active = group.getAttribute('data-settings-group'); }
+      }
+    }
+    if (!active) { try { active = window.localStorage.getItem(SETTINGS_TAB_KEY); } catch (e) { active = null; } }
+    showSettingsTab(active || names[0], false);
+    if (hash && hash.indexOf('settings-') !== 0) {
+      var anchor = document.getElementById(hash);
+      if (anchor && !anchor.hasAttribute('data-settings-group')) {
+        window.requestAnimationFrame(function () { anchor.scrollIntoView({ block: 'start' }); });
+      }
+    }
+  }
+
+  function copyValue(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise(function (resolve, reject) {
+      var area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      try {
+        if (document.execCommand('copy')) { resolve(); } else { reject(new Error('copy')); }
+      } catch (e) { reject(e); }
+      area.remove();
+    });
+  }
+
+  document.addEventListener('click', function (event) {
+    var target = event.target;
+    if (!target || !target.closest) { return; }
+    var tab = target.closest('[data-settings-tab]');
+    if (tab) { showSettingsTab(tab.getAttribute('data-settings-tab'), true); return; }
+    var copy = target.closest('[data-copy]');
+    if (copy) {
+      copyValue(copy.getAttribute('data-copy') || '').then(function () { toast('Скопировано', 'ok'); })
+        .catch(function () { toast('Не удалось скопировать', 'error'); });
+      return;
+    }
+    var reveal = target.closest('[data-reveal]');
+    if (reveal) {
+      var box = reveal.closest('[data-secret-box]');
+      if (!box) { return; }
+      var on = box.classList.toggle('revealed');
+      reveal.textContent = on ? 'Скрыть' : 'Показать';
+      reveal.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  });
+
   /* ---------- живые мелочи: уведомления, риппл, стаггер ---------- */
   function applyNotices(root) {
     $$('[data-notice-id]', root || document).forEach(function (bar) {
@@ -2664,6 +2761,7 @@
     fmtTimes();
     stagger();
     applyNotices();
+    initSettingsTabs();
     document.dispatchEvent(new Event('holder:page-init'));
   }
 
