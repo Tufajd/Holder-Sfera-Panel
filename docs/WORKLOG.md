@@ -253,3 +253,20 @@ APK положен в `/sdcard/Download/holder-sfera-b2.apk`.
 **Проверка.** `pytest tests/test_web.py tests/test_exports.py tests/test_converter_manager.py tests/test_tgconvertor_adapter.py tests/test_opentele2_adapter.py tests/test_tdata_import.py` → 163 passed, 5 skipped; `ruff check .` — чисто. Живьём в панели: карточки TData · Desktop (OpenTele2 2.0.0) и Другой клиент (TGConvertor 0.3.0) активны; экспорт одного аккаунта в Pyrogram дал zip с `manifest.json` и `sessions/account_001.session`; экспорт TData · Desktop дал zip с `tdata/<id>/maps`, `tdata/<id>s`, `tdata/key_datas`; оба задания completed. Тестовые архивы и записи заданий после проверки удалены.
 
 **Замечено попутно.** Глобальный `selected_converter` теперь не влияет ни на один путь экспорта — на странице «Конвертеры» кнопка «Выбрать» осталась только как метка. Отдельным шагом её стоит либо убрать, либо назначить движком по умолчанию для импорта.
+
+## Почему tdata из экспорта не открывался в Telegram Desktop (14.12)
+
+**Что было.** Экспорт TData выдавал архив, который Telegram Desktop не принимал: клиент показывал экран входа, будто папка пустая. Воспроизведено на двух движках: `holder-tdata-bb17a717.zip` от OpenTele2 (7 файлов, 2573 байта) и архив от встроенного писателя.
+
+**Причина 1 — версия заголовка TDF.** Каждый файл tdata начинается с `TDF$` и `int32 version`. В `storage/details/storage_file_utilities.cpp` (`ReadFile`) стоит прямая проверка: `if (version > AppVersion) { LOG("version too big"); continue; }` — файл не читается и не попадает в список попыток. Писатель OpenTele2 штампует **7003001** (7.3.1) во все файлы, а установленный клиент — AyuGram на базе Telegram Desktop **7.2.9** (`AppVersion = 7002009`). Итог: `key_datas` не читается, `Domain::startModern` возвращает `Empty`, legacy-путь остаётся без local key, показывается вход. Содержимое при этом корректное: все три блоба `key_datas`, `maps` и блок 75 (авторизация) расшифровываются тем же локальным ключом, user id и DC совпадают с базой.
+
+**Причина 2 — у встроенного писателя не было `maps`.** В `Account::readMapWith` сначала читается `tdata/<HASH>/maps`; при отсутствии файла функция сразу возвращает `ReadMapResult::Failed`, а `readSessionSettings()` и `readMtpData()` (чтение корневого `tdata/<HASH>s` с блоком 75) вызываются только после успешного разбора карты. Поэтому архив «TData · Holder» без карты был обречён так же, независимо от версии.
+
+**Что сделано.**
+
+- `core/tdata_write.py`: константа `DESKTOP_COMPAT_VERSION = 7002009` (последний формат до 7.3, содержимое legacy-совместимо, новые клиенты мигрируют сами) и функция `downgrade_tdata_version()` — опускает версию заголовка всех TDF-файлов каталога, пересчитывая хвостовой MD5 (`md5(content + int32 len + int32 version + "TDF$")`), содержимое не трогает; файлы не новее целевой версии пропускаются.
+- `core/tdata_write.py`: `_maps_bytes()` и запись `tdata/<HASH>/maps` в `build_tdata` — три блоба (пустые salt и key, пустой зашифрованный поток). Пустая карта безопасна: её версия ниже клиентской, поэтому клиент сразу перезапишет её своими настройками; важно лишь, чтобы `readMapWith` дошёл до `readMtpData`.
+- `core/converters/opentele2_adapter.py`: после успешной записи OpenTele2 вызывается `downgrade_tdata_version(target)` до `verify_tdata_dir`, то есть отдаётся уже читаемый клиентом набор.
+- `tests/test_exports.py`, `tests/test_opentele2_adapter.py`: карта на аккаунт и её расшифровка локальным ключом, перештамповка версий (4 файла на аккаунт), неизменность более старых штампов, версия на выходе адаптера.
+
+**Проверка.** На реальном проблемном архиве `holder-tdata-bb17a717.zip`: до — все 7 файлов с версией 7003001; после перештамповки — 7002009, `read_tdata_dir` отдаёт три сессии (8669451674 dc 5, 8952389685 dc 4, 8994844810 dc 1). `pytest tests/test_exports.py tests/test_opentele2_adapter.py tests/test_export_validation.py tests/test_tdata_import.py` → 64 passed, 2 skipped; `ruff check .` — чисто.

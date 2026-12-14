@@ -18,6 +18,7 @@ from core.converters.opentele2_adapter import (
     read_tdata,
     write_tdata,
 )
+from core.tdata_write import DESKTOP_COMPAT_VERSION
 
 KEY = bytes(range(256))
 INTERPRETER = Path(sys.executable)
@@ -30,14 +31,17 @@ def _session(dc: int = 2, key: bytes = KEY) -> str:
     return session.save()
 
 
-FAKE_WRITE = r'''import json, os, sys
+FAKE_WRITE = r'''import hashlib, json, os, sys
 payload = json.loads(sys.stdin.read())
 assert payload["accounts"][0]["session"] not in " ".join(sys.argv)
 assert payload["passcode"] == ""
 out = payload["output"]
 os.makedirs(out, exist_ok=True)
+content = b"fake"
+stamp = (7003001).to_bytes(4, "little")
+digest = hashlib.md5(content + len(content).to_bytes(4, "little") + stamp + b"TDF$").digest()
 with open(os.path.join(out, "key_datas"), "wb") as handle:
-    handle.write(b"fake")
+    handle.write(b"TDF$" + stamp + content + digest)
 sys.stdout.write(json.dumps({"ok": True, "accounts": len(payload["accounts"])}))
 '''
 
@@ -80,6 +84,8 @@ def test_write_passes_session_over_stdin_and_verifies(
     )
     assert result == tmp_path / "td"
     assert seen and seen[0][0]["user_id"] == 777
+    stamped = (tmp_path / "td" / "key_datas").read_bytes()
+    assert int.from_bytes(stamped[4:8], "little") == DESKTOP_COMPAT_VERSION
 
 
 def test_write_worker_failure_is_reported(

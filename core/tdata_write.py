@@ -31,6 +31,16 @@ SETTINGS_ITERATIONS = 4  # LocalEncryptNoPwdIterCount из tdesktop
 CHUNK = 64 * 1024
 SECTION = "Экспорт аккаунтов"
 
+# Версия заголовка TDF, которой помечаем чужие файлы перед выдачей.
+# Telegram Desktop отвергает любой файл, версия которого больше версии
+# самого клиента ("version too big"), и показывает экран входа. OpenTele2
+# всегда штампует свои файлы как 7.3.1 (7003001), поэтому на клиенте 7.2.9
+# папка выглядела пустой. 7.2.9 — последний релиз до 7.3: содержимое
+# (три блоба key_datas, maps с указателем настроек, блок 75 в файле
+# авторизации) ровно того же legacy-формата, что пишет этот клиент, и
+# новые сборки читают его штатной миграцией.
+DESKTOP_COMPAT_VERSION = 7002009
+
 
 @dataclass(frozen=True)
 class TdataAccount:
@@ -78,6 +88,17 @@ def _settings_bytes() -> bytes:
     return _tdf(_qba(salt) + _qba(_encrypt_local(b"", _settings_key(salt))))
 
 
+def _maps_bytes(local_key: bytes) -> bytes:
+    """Карта аккаунта `tdata/<HASH>/maps`: три блоба, внутри — пустой поток.
+
+    Файл обязателен: `Account::readMapWith` при его отсутствии возвращает
+    Failed и до `readMtpData()` (файл авторизации) дело не доходит — клиент
+    показывает экран входа. Пустая карта безопасна: версия ниже клиентской,
+    поэтому TDesktop сразу перезапишет её своими настройками.
+    """
+    return _tdf(_qba(b"") + _qba(b"") + _qba(_encrypt_local(b"", local_key)))
+
+
 def _tdf(content: bytes) -> bytes:
     """Контейнер TDF$ с MD5-контролем как в читателе."""
     version = VERSION.to_bytes(4, "little")
@@ -86,6 +107,36 @@ def _tdf(content: bytes) -> bytes:
         usedforsecurity=False,
     ).digest()
     return TDF_MAGIC + version + content + digest
+
+
+def downgrade_tdata_version(
+    directory: Path, version: int = DESKTOP_COMPAT_VERSION
+) -> int:
+    """Опустить версию заголовка TDF-файлов до читаемой клиентом.
+
+    Пересчитывает MD5 хвоста, содержимое не трогает. Файлы, которые уже
+    не новее `version` (и обычные незашифрованные данные вроде `prefix`),
+    остаются как есть. Возвращает число переписанных файлов.
+    """
+    changed = 0
+    for path in sorted(Path(directory).rglob("*")):
+        if not path.is_file():
+            continue
+        data = path.read_bytes()
+        if len(data) <= len(TDF_MAGIC) + 4 + MD5_LEN or data[:4] != TDF_MAGIC:
+            continue
+        current = int.from_bytes(data[4:8], "little")
+        if current <= version:
+            continue
+        content = data[8:-MD5_LEN]
+        stamp = version.to_bytes(4, "little")
+        digest = hashlib.md5(
+            content + len(content).to_bytes(4, "little") + stamp + TDF_MAGIC,
+            usedforsecurity=False,
+        ).digest()
+        path.write_bytes(TDF_MAGIC + stamp + content + digest)
+        changed += 1
+    return changed
 
 
 def _oldmtp_keys(key: bytes, msg_key: bytes) -> tuple[bytes, bytes]:
@@ -158,8 +209,10 @@ def build_tdata(accounts: list[TdataAccount], passcode: str = "") -> dict[str, b
     }
     for index, account in enumerate(accounts):
         stem = "data" if index == 0 else f"data#{index + 1}"
+        part = _file_part(stem)
         inner = _int32(AUTH_BLOCK) + _qba(_serialize(account))
-        files[f"{_file_part(stem)}s"] = _tdf(_qba(_encrypt_local(inner, local_key)))
+        files[f"{part}s"] = _tdf(_qba(_encrypt_local(inner, local_key)))
+        files[f"{part}/maps"] = _maps_bytes(local_key)
     return files
 
 

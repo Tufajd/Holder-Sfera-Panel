@@ -18,6 +18,7 @@ from core.tdata_read import (
     TdataSession,
     extract_tdata_archive,
 )
+from core.tdata_write import downgrade_tdata_version
 
 from .bridge import WorkerError, run_worker
 from .verify import ConversionVerifyError, verify_tdata_dir, _telethon_parts
@@ -186,6 +187,9 @@ async def write_tdata(
     )
     if int(result.get("accounts", 0)) != len(clean):
         raise OpenTele2Error("OpenTele2 записал не все аккаунты")
+    # OpenTele2 штампует файлы версией 7.3.1, а клиент 7.2.9 и старше
+    # отвергает всё новее себя и показывает вход вместо аккаунтов.
+    downgrade_tdata_version(target)
     try:
         verify_tdata_dir(target, clean, passcode=passcode)
     except ConversionVerifyError as exc:

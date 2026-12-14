@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 import zipfile
 from pathlib import Path
@@ -17,8 +18,14 @@ from core.crypto import Vault, new_salt
 from core.db import Database
 from core.errors import ImportSessionError
 from core.export_service import ExportService
-from core.tdata_read import TdataLimits, read_tdata_sessions
-from core.tdata_write import TdataAccount, write_archive
+from core.tdata_read import TdataLimits, read_tdata_dir, read_tdata_sessions
+from core.tdata_write import (
+    DESKTOP_COMPAT_VERSION,
+    TdataAccount,
+    build_tdata,
+    downgrade_tdata_version,
+    write_archive,
+)
 from core.telethon_import import TelethonImportService
 from tests.conftest import _seed_device_profiles
 from tests.test_telethon_import import ImportPort, make_settings, make_string
@@ -26,6 +33,15 @@ from tests.test_telethon_import import ImportPort, make_settings, make_string
 
 def run(coro):
     return asyncio.run(coro)
+
+
+def _tdf_stamp(content: bytes, version: int) -> bytes:
+    stamp = version.to_bytes(4, "little")
+    digest = hashlib.md5(
+        content + len(content).to_bytes(4, "little") + stamp + b"TDF$",
+        usedforsecurity=False,
+    ).digest()
+    return b"TDF$" + stamp + content + digest
 
 
 def _ready_account(db, vault, phone: str, telegram_id: int) -> int:
@@ -175,6 +191,34 @@ def test_tdata_uses_real_tdf_version_and_service_files(tmp_path):
         assert len(archive.read("tdata/usertag")) == 8
 
 
+def test_tdata_ships_account_maps_readable_by_local_key():
+    """Без `tdata/<HASH>/maps` клиент не доходит до чтения авторизации."""
+    from core.tdata_read import _Reader, _create_local_key, _decrypt_local, _file_part
+
+    blob = write_archive([TdataAccount(8623254961, 2, os.urandom(256))])
+    part = _file_part("data")
+    with zipfile.ZipFile(__import__("io").BytesIO(blob)) as archive:
+        names = set(archive.namelist())
+        assert f"tdata/{part}/maps" in names
+        key_file = archive.read("tdata/key_datas")
+        maps_file = archive.read(f"tdata/{part}/maps")
+    assert maps_file[:4] == b"TDF$"
+
+    reader = _Reader(key_file[8:-16])
+    salt = reader.qbytearray()
+    key_enc = reader.qbytearray()
+    local_key = _Reader(
+        _decrypt_local(key_enc, _create_local_key(salt, b""))[4:]
+    ).take(256)
+
+    map_reader = _Reader(maps_file[8:-16])
+    assert map_reader.qbytearray() == b""
+    assert map_reader.qbytearray() == b""
+    inner = _decrypt_local(map_reader.qbytearray(), local_key)
+    assert inner[4:] == b""
+    assert map_reader.at_end()
+
+
 def test_tdata_roundtrip_with_large_ids_and_many_accounts(tmp_path):
     accounts = [
         TdataAccount(8_000_000_000 + index, (index % 5) + 1, os.urandom(256))
@@ -212,6 +256,37 @@ def test_generated_key_datas_is_legacy_and_readable(tmp_path):
     assert info.int32() == 3
     assert [info.int32() for _ in range(3)] == [0, 1, 2]
     assert info.int32() == 0
+
+
+def test_downgrade_tdata_version_restamps_tdf_headers(tmp_path):
+    """OpenTele2 штампует 7.3.1: клиент 7.2.9 отвергает такие файлы целиком."""
+    folder = tmp_path / "tdata"
+    for name, data in build_tdata([TdataAccount(8623254961, 2, os.urandom(256))]).items():
+        target = folder / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    # Нативный писатель ставит версию 1; поднимаем до версии OpenTele2.
+    for path in folder.rglob("*"):
+        if path.is_file() and path.read_bytes()[:4] == b"TDF$":
+            path.write_bytes(_tdf_stamp(path.read_bytes()[8:-16], 7003001))
+
+    changed = downgrade_tdata_version(folder)
+
+    assert changed == 4  # key_datas, settingss, файл авторизации и maps
+    for path in folder.rglob("*"):
+        if path.is_file() and path.read_bytes()[:4] == b"TDF$":
+            assert int.from_bytes(path.read_bytes()[4:8], "little") == DESKTOP_COMPAT_VERSION
+    sessions = read_tdata_dir(folder)
+    assert [item.user_id for item in sessions] == [8623254961]
+
+
+def test_downgrade_tdata_version_keeps_older_stamps(tmp_path):
+    folder = tmp_path / "tdata"
+    folder.mkdir()
+    (folder / "maps").write_bytes(_tdf_stamp(b"old", 7002009))
+    before = (folder / "maps").read_bytes()
+    assert downgrade_tdata_version(folder) == 0
+    assert (folder / "maps").read_bytes() == before
 
 
 def test_export_reports_invalid_source(tmp_path, vault):
