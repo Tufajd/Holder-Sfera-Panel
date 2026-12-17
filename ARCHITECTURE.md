@@ -40,16 +40,17 @@ SQLite-файле, общается с Telegram через Telethon. Панел�
 | Frontend | Нативный JS без сборки (`web/static/app.js`, `login.js`, `mcu.js`), CSS, SSE |
 | Telegram | Telethon 1.45 |
 | БД | SQLite (WAL, foreign_keys, `sqlite3` из stdlib) |
-| Крипто | `cryptography`: scrypt (KDF) + AES-GCM |
+| Крипто | `cryptography`: scrypt (KDF) + AES-GCM; Telethon — `cryptg` (опция) / `libssl` / `pyaes` |
 | Логи | stdlib `logging` + `structlog`, JSON-файл с суточной ротацией |
 | Сеть | `python-socks[asyncio]`, httpx (алерты), MTProxy через Telethon |
-| Тесты | pytest, pytest-asyncio |
-| Линт/типы | ruff, pyright (конфиг в `pyproject.toml`) |
+| Тесты | pytest, pytest-asyncio, Hypothesis; vulture, mutmut; ruff, pyright |
 | Сборка | `tools/build_monolith.py` (один `holder.py`), `tools/build_nuitka.py` (onefile) |
 | Платформы | Termux/Android, Linux, macOS, Windows (импорт `fcntl` опционален) |
 
-Зависимости: `requirements.txt`. Многие модули (Pillow, nuitka) необязательны
-и деградируют мягко.
+Зависимости: `requirements.txt` (рантайм, включая Pillow для сжатия аватаров),
+`requirements-optional.txt` (ускоритель AES-IGE `cryptg`, опционально),
+`requirements-dev.txt` (тесты, ruff, Hypothesis, vulture, mutmut), `requirements-build.txt`
+(Nuitka). Сборка монолита `holder.py` обходится без Pillow и Nuitka.
 
 ---
 
@@ -197,7 +198,7 @@ python main.py
 | `HOLDER_PORT` | 8081 | порт |
 | `ACCESS_MODE` | local | `local` / `external` |
 | `AUTH_ENABLED` | true | вход по токену |
-| `TRUSTED_PROXIES` | 127.0.0.1,::1 | кому верить в `X-Forwarded-*` |
+| `TRUSTED_PROXIES` | пусто (loopback при туннеле) | кому верить в `X-Forwarded-*` |
 | `HOLDER_TOKEN_MODE` | launch | `launch` / `fixed` |
 | `HOLDER_TOKEN` | — | постоянный токен при `fixed` |
 | `HOLDER_COOKIE_SECURE` | auto | `auto`/`1`/`0` |
@@ -380,11 +381,16 @@ python main.py
 - `_translate` — `FloodWaitError→FloodWait`, `PeerFloodError→PeerFlood`,
   бан, неверный код/пароль, `ApiIdInvalid`, и т.д.
 - `_translated` — обёртка awaitable с переводом исключений.
-- `TelethonPort` — `connect`, `send_code`, `sign_in_code`,
+- `TelethonPort` — `connect`, `check_api`, `send_code`, `sign_in_code`,
   `sign_in_password`, `get_me`, `list_authorizations`,
   `reset_authorization`, `send_message`, `service_messages`,
   `first_service_message`, `spambot_message`, `download_profile_photo`,
   `export_session`, `dc_id`, `close`.
+- `check_api` — лёгкий запрос `help.getNearestDc` после `connect`; подтверждает,
+  что через прокси отвечает именно API Telegram, а не просто открыт TCP-порт.
+- `core/crypto_backend.py` — определяет активный AES-IGE backend Telethon
+  (`cryptg` → `libssl` → `pyaes`) для диагностики; `cryptg` подключается
+  опционально из `requirements-optional.txt`, без него всё работает.
 - `normalize_string_session` — чистит пробелы/переводы строк.
 - `string_session_from_sqlite` / `sqlite_session_from_string` — конвертация
   `.session` ↔ StringSession, права `0600`.
@@ -401,9 +407,16 @@ python main.py
 - `_Reader` — uint32/int32/uint64/qbytearray.
 - `_extract`/`_extract_zip`/`_extract_tar` — безопасная распаковка
   (лимиты, защита от zip-slip и симлинков).
-- `_create_local_key`/`_decrypt_local`/`_oldmtp_keys`/`_ige_decrypt` —
-  локальный пароль Telegram Desktop и IGE.
-- `_read_auth_file`/`_parse_authorization`/`_read_auth_keys` — авторизация.
+- `_read_tdf_file` — проверка контейнера TDF$ и MD5, версия заголовка.
+- `_create_local_key`/`_decrypt_passcode_key`/`_decrypt_local`/`_oldmtp_keys`/`_ige_decrypt` —
+  локальный пароль Telegram Desktop и IGE. Учитывается версия TData: для
+  заголовков `< 2001014` (до Desktop 2.1.14) используется legacy KDF
+  PBKDF2-HMAC-SHA1 (136 байт, 4000 итераций с паролем или 4 без него),
+  для современных — SHA512 + PBKDF2-HMAC-SHA512 (100000/1 итерация, 256 байт).
+- `_read_keys_file` — `key_datas` (современная раскладка; префиксы `s`/`1`/`0`)
+  и старые `key_data`; `_read_auth_file`/`_find_mtp_authorization`/
+  `_parse_authorization`/`_read_auth_keys` — поиск блока `dbiMtpAuthorization` (75)
+  в т.ч. со смещением, широкие user id (`0xFFFF...` → u64 + i32 DC).
 - `read_tdata_sessions` — все аккаунты (до 3), активный первым;
   `read_tdata_session` — совместимость.
 - MD5/SHA1 помечены `usedforsecurity=False`: это формат TData, не криптозащита.
@@ -494,6 +507,8 @@ python main.py
 - Пароль и MTProxy-секрет шифруются ключом хранилища (`secret_enc`,
   AAD по `proxy_id`).
 - `mark_ok`, `mark_error`, `check_proxy`, `check_account_proxies`.
+  `check_proxy` после `connect` вызывает `check_api` (`help.getNearestDc`):
+  прокси, который принимает TCP, но режет/подменяет MTProto, помечается ошибкой.
 - `FailoverTelethonPort` — перебирает прокси при подключении; при сбое
   идёт следующий; отправленные действия не повторяются. Реализует
   `TelegramPort` через `__getattr__`.
@@ -714,8 +729,15 @@ SQLite, один файл, WAL. Миграции `database/migrations/001..012`.
 ```bash
 python -m pytest tests/ -q
 python -m ruff check .
+python -m vulture
 python -m pyright .
 ```
+
+Property-тесты (`tests/test_properties.py`, Hypothesis) проверяют разбор
+target'ов, конфигурацию, архивы `.holder`, TDF/TData-парсер на случайных
+данных. `vulture` (конфиг в `pyproject.toml`, порог 80) ловит мёртвый код,
+`mutmut` настроен на `core/` для мутационной проверки. CI-воркфлоу
+`.github/workflows/quality.yml` гоняет ruff, vulture и pytest на Linux.
 
 `pyright` анализирует продакшн-код; тесты исключены, потому что используют
 duck-typed фейки.
@@ -730,6 +752,9 @@ duck-typed фейки.
   собирается на целевой платформе).
 - **Termux**: `pkg install python clang patchelf ccache binutils`,
   затем зависимости и сборка.
+- **Linux**: `scripts/setup-linux.sh` (venv, зависимости, `.env`),
+  `scripts/run-panel.sh` (запуск + `/healthz`), `scripts/holder-sfera.service`
+  (systemd-юнит, порт из `HOLDER_PORT`).
 - Данные рядом с бинарником/`holder.py`: `database/`, `sessions/`,
   `exports/`, `imports/`, `logs/`, `tmp/`, `backups/`.
 - Диагностика пароля: `python tools/check_password.py` (read-only).

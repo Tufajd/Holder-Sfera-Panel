@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-PORT="${HOLDER_PORT:-4433}"
+PORT="${HOLDER_PORT:-${PORT:-8081}}"
 URL="http://127.0.0.1:${PORT}/healthz"
 LOG="$ROOT/logs/panel.log"
 
@@ -25,4 +25,4 @@ fi
 
 echo "[run-panel] start $(date -Is) root=${HOLDER_ROOT:-$ROOT}" >>"$LOG"
 
-exec "$ROOT/.venv/bin/python" main.py >>"$LOG" 2>&1
+exec "$ROOT/.venv/bin/python" -u main.py >>"$LOG" 2>&1

@@ -1,0 +1,15 @@
+[Unit]
+Description=Holder Sfera panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/holder-sfera
+ExecStart=/opt/holder-sfera/.venv/bin/python -u main.py
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

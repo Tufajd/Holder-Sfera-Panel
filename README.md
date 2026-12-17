@@ -13,7 +13,7 @@
   <a href="https://docs.telethon.dev/"><img alt="Telethon" src="https://img.shields.io/badge/Telethon-1.45-2CA5E0?style=flat-square&logo=telegram&logoColor=white"></a>
   <a href="https://www.sqlite.org/"><img alt="SQLite" src="https://img.shields.io/badge/SQLite-encrypted-003B57?style=flat-square&logo=sqlite&logoColor=white"></a>
   <a href="LICENSE"><img alt="AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat-square"></a>
-  <a href="https://github.com/Tufajd/Holder-Sfera-Panel/releases"><img alt="1.0-beta" src="https://img.shields.io/badge/status-1.0--beta-orange?style=flat-square"></a>
+  <a href="https://github.com/Tufajd/Holder-Sfera-Panel/releases"><img alt="1.0.0-beta.14" src="https://img.shields.io/badge/status-1.0.0--beta.14-orange?style=flat-square"></a>
   <a href="#bystryy-start"><img alt="Platform" src="https://img.shields.io/badge/platform-Termux%20%7C%20Linux%20%7C%20Windows%20%7C%20macOS-lightgrey?style=flat-square"></a>
   <a href="tests/"><img alt="pytest" src="https://img.shields.io/badge/tests-pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white"></a>
 </p>
@@ -81,10 +81,16 @@
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
+# опционально: ускорение AES-IGE (cryptg), панель покажет backend в диагностике
+pip install -r requirements-optional.txt
 cp .env.example .env
 # заполните HOLDER_PASSWORD, TG_API_ID, TG_API_HASH (my.telegram.org)
 python3 main.py
 ```
+
+На Linux есть готовые помощники: `bash scripts/setup-linux.sh` создаёт `.venv`,
+ставит зависимости и `.env`; `bash scripts/run-panel.sh` запускает панель с проверкой
+`/healthz`; пример systemd-юнита — `scripts/holder-sfera.service`.
 
 Панель печатает адрес и токен входа в консоль. Подробности запуска и сборки одним файлом —
 в [`BUILD.md`](BUILD.md), удалённый доступ — в [`NETWORK_ACCESS.md`](NETWORK_ACCESS.md) и [`TUNNELS.md`](TUNNELS.md),
@@ -105,8 +111,8 @@ python3 main.py
 Токен входа создаётся заново при каждом запуске и печатается в консоли. Постоянный токен —
 через `HOLDER_TOKEN_MODE=fixed` и `HOLDER_TOKEN=...` (при `external` — не короче 20 символов).
 
-Нужна иконка на домашнем экране вместо вкладки браузера? См. [`docs/ANDROID.md`](docs/ANDROID.md) —
-сборка и установка APK «Holder Sfera».
+Нативное Android-приложение (Jetpack Compose + Python-сервер внутри APK, локальный режим
+без сети наружу): сборка, установка и ограничения — в [`docs/ANDROID.md`](docs/ANDROID.md).
 
 ---
 
@@ -125,7 +131,7 @@ python3 main.py
 | `HOLDER_PORT` | `8081` | Порт панели. Алиас: `PORT` |
 | `ACCESS_MODE` | `local` | `local` — только это устройство; `external` — туннели и сеть (вход по токену) |
 | `AUTH_ENABLED` | `true` | Вход по токену. При `external` выключить нельзя |
-| `TRUSTED_PROXIES` | `127.0.0.1,::1` | Прокси, чьим `X-Forwarded-For` / `CF-Connecting-IP` доверять |
+| `TRUSTED_PROXIES` | пусто\* | Прокси, чьим `X-Forwarded-For` / `CF-Connecting-IP` доверять. \*При `HOLDER_TUNNELS` или `HOLDER_ALLOWED_HOSTS` по умолчанию `127.0.0.1,::1`; явное значение (включая пустое) главнее |
 | `HOLDER_TOKEN_MODE` | `launch` | `launch` — токен на запуск; `fixed` — постоянный |
 | `HOLDER_TOKEN` | — | Постоянный токен (при `fixed`; при `external` от 20 символов) |
 | `HOLDER_TUNNELS` | — | Пресеты имён хостов: `cloudflare`, `localtonet`, `tailscale`, `all` |
@@ -157,9 +163,12 @@ python3 main.py
 | `web/routes/` | HTTP-маршруты панели |
 | `web/static/`, `web/templates/` | Интерфейс: HTML + CSS + JS без сборки |
 | `database/` | SQLite-база `holder.db`, миграции, аватары, загрузки *(данные не в git)* |
-| `tools/` | Сборка монолита/Nuitka, `check_password`, фейковый SOCKS5 для тестов |
-| `tests/` | Набор pytest (~45 файлов) |
-| `docs/` | Дополнительная документация (`CONVERTERS.md`) |
+| `tools/` | Сборка монолита/Nuitka, `check_password`, синхронизация снимков `sources/`, упаковка Windows-сборки, фейковый SOCKS5 для тестов |
+| `scripts/` | Linux-запуск (`setup-linux.sh`, `run-panel.sh`) и systemd-юнит |
+| `android-chaquopy/` | Нативное Android-приложение (Jetpack Compose + Python внутри APK) |
+| `win-desktop/` | Нативное Windows-приложение (Compose Desktop + встроенный Python) |
+| `tests/` | Набор pytest, property-тесты Hypothesis и проверка мёртвого кода vulture |
+| `docs/` | Дополнительная документация (`ANDROID.md`, `CONVERTERS.md`, `WORKLOG.md`) |
 | `ARCHITECTURE.md`, `BUILD.md`, `NETWORK_ACCESS.md`, `TUNNELS.md`, `SECURITY.md` | Архитектура, сборка, доступ, туннели, безопасность |
 
 ---
@@ -168,13 +177,16 @@ python3 main.py
 ## Разработка и тесты
 
 ```bash
-pip install -r requirements.txt
-ruff check .        # линт
-pytest -q           # тесты
+pip install -r requirements-dev.txt   # рантайм + pytest, ruff, hypothesis, vulture, mutmut
+ruff check .                           # линт (E4/E7/E9/F, длина строки 120)
+python -m pytest -q                    # тесты (включая property-тесты Hypothesis)
+python -m vulture                      # неиспользуемый код (конфиг в pyproject.toml)
 ```
 
-Таргет — Python **3.12** (`pyproject.toml`: ruff `py312`, pyright `3.12`). Перед коммитом прогоняйте `ruff check .`
-и `pytest -q`.
+Таргет — Python **3.12** (`pyproject.toml`: ruff `py312`, pyright `3.12`). Property-тесты
+(`tests/test_properties.py`) проверяют парсеры адресов, конфига, TData и архивы на
+случайных входах; мутационное тестирование `mutmut` настроено на `core/`. Перед коммитом
+прогоняйте `ruff check .`, `python -m pytest -q` и `python -m vulture`.
 
 ---
 
@@ -183,6 +195,7 @@ pytest -q           # тесты
 
 - Сессии шифруются AES-GCM; ключ выводится из `HOLDER_PASSWORD` через **scrypt** (`N=2^15, r=8, p=1` по умолчанию, случайная соль; параметры задаются `HOLDER_SCRYPT_N/R/P`) — **без пароля данные не восстановить**.
 - Зависимости ставятся из `requirements.txt` (там же `python-multipart` для разбора форм); запуск системным Python без них даёт ошибки на первом же POST. `main.py` проверяет зависимости при старте и печатает, чего не хватает.
+- `requirements-optional.txt` добавляет только ускоритель AES-IGE (`cryptg`); без него Telethon использует `libssl` или `pyaes`. Активный backend виден в «Диагностике».
 - `ACCESS_MODE=local` режет любой сетевой доступ; `external` требует токен входа.
 - Журнал событий редактирует секреты на записи: коды, пароли, ключи, сессии и содержимое прокси в `meta` не попадают.
 - `.env`, база, `sessions/`, `logs/`, `backups/` исключены из git (см. `.gitignore`).
