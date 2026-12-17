@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Spike: проверка реального MTProto-транспорта для «Держателя».
+"""Проверка реального MTProto-транспорта для «Держателя».
 
 Проверяет не HTTP до api.telegram.org, а настоящий DH-хендшейк MTProto
-через Telethon. Это и есть preflight из ТЗ (AC: транспорт, а не DNS).
+через Telethon: важен транспорт, а не только DNS.
 
 Режимы:
   direct   — TCP 443 напрямую до DC

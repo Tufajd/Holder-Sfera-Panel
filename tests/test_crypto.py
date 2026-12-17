@@ -1,4 +1,4 @@
-"""Крипто: AES-GCM, AAD, verifier (AC-02)."""
+"""Крипто: AES-GCM, AAD и verifier хранилища."""
 
 from __future__ import annotations
 

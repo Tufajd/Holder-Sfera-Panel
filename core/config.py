@@ -278,7 +278,7 @@ ALIASES = {
 
 
 def _with_aliases(environ: Mapping[str, str]) -> dict[str, str]:
-    """Копия окружения, где короткие имена из ТЗ заполняют канонические `HOLDER_*`."""
+    """Копия окружения, где короткие алиасы заполняют канонические `HOLDER_*`."""
     merged = dict(environ)
     for short, canonical in ALIASES.items():
         if not merged.get(canonical) and merged.get(short):

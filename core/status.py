@@ -104,8 +104,8 @@ def states_for(conn, accounts: Iterable[Any], *, stale_minutes: int = 0) -> dict
 
 
 def sort_accounts(accounts: list[Any], states: dict[int, AccountState]) -> list[Any]:
-    """Порядок из ТЗ: бан и карантин, затем риск, затем остальные; внутри группы
-    по последней проверке (новые первыми), при равенстве по id."""
+    """Бан и карантин идут первыми, затем риск и остальные. Внутри группы —
+    свежие проверки выше, при равенстве — по id."""
     ordered = sorted(accounts, key=lambda a: int(a["id"]))
     ordered.sort(key=lambda a: states[int(a["id"])].last_check_at, reverse=True)
     ordered.sort(key=lambda a: states[int(a["id"])].group)

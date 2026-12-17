@@ -1,14 +1,14 @@
 # Holder Sfera — нативное приложение для Windows
 
-Compose Desktop (JVM). Интерфейс полностью нативный, без WebView: тот же набор экранов,
-что в Android-приложении, плюс рабочие возможности ПК.
+Compose Desktop (JVM), без WebView: тот же набор экранов, что в Android-приложении,
+плюс функции для ПК.
 
 ## Как устроено
 
 ```
 win-desktop/
   build.gradle.kts        Compose Desktop 1.7.3, Kotlin 2.0.21, JDK 21
-  holder-helper.exe       родной помощник на Rust (см. rust/)
+  holder-helper.exe       нативный помощник на Rust (см. rust/)
   rust/                   исходники помощника: SHA-256, обход хранилища, .zip-каталог
   src/main/kotlin/com/tufajd/holdersfera/
     Main.kt               окно, трей, стартовая анимация загрузки хранилища

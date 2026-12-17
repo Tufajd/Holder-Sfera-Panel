@@ -1,74 +1,45 @@
-# Converter architecture
+# Session converters
 
-## Current implementation stage
+The converter catalog lives at `/expert`. It checks release metadata once per hour and streams installation state over SSE. Holder Native is the default engine.
 
-The converter catalog at `/expert` supports release metadata checks with a one-hour cooldown and an SSE stream for live installation state. `Holder Native` remains the default engine. Three external adapters are now connected to real operations: TGConvertor, OpenTele2 and AndroidTelePorter.
+## Engines
 
-Each adapter is installed into its own versioned virtual environment. The installer downloads the exact wheel pinned in `registry.py`, verifies its SHA-256 against the pinned value, installs it without dependency resolution, then runs an offline synthetic smoke-test before activation. Failed installs do not replace the active adapter. The panel invokes every adapter in a child Python process; secrets are sent over stdin, never as a command-line argument.
+| Engine | Direction | Worker actions | Pinned version |
+|---|---|---|---|
+| Holder Native | Telethon sessions and Holder's own formats | export | built in |
+| TGConvertor | Telethon → Pyrogram / Kurigram / GramJS | `convert` (export only) | 0.3.0 |
+| OpenTele2 | Telethon ↔ Telegram Desktop `tdata` | `write`, `read` | 2.0.0 |
+| AndroidTelePorter | Telegram Android `tgnet` ↔ Telethon | `to_tgnet`, `from_tgnet` | 1.2.1 |
 
-TGConvertor is a pure-Python wheel, so its venv is fully isolated. OpenTele2 ships a compiled wheel per platform and AndroidTelePorter needs Telethon at runtime, so those two venvs get the panel's own Telethon through `PYTHONPATH` instead of a second copy. Only the pinned adapter wheel lives inside the venv.
-
-## Adapters
-
-| Engine | Direction | Worker actions |
-|---|---|---|
-| TGConvertor 0.3.0 | Telethon → Pyrogram / Kurigram / GramJS | `convert` (export only) |
-| OpenTele2 2.0.0 | Telethon ↔ Telegram Desktop `tdata` | `write` (multi-account tdata), `read` (tdata → session strings) |
-| AndroidTelePorter 1.2.1 | Telegram Android `tgnet` ↔ Telethon | `to_tgnet` (bundle `files/` + `shared_prefs/`), `from_tgnet` |
-
-Supported TGConvertor export targets:
+TGConvertor targets:
 
 - Pyrogram SQLite session (`.session`)
 - Kurigram SQLite session (`.session`)
 - GramJS StringSession text (`.txt`)
 
-These conversions are offline. They transfer authorization/session data, not a full client backup. Entity/peer caches and other client state are not copied. A Telethon StringSession does not carry the bot flag, API ID or takeout ID; those values cannot be reconstructed from that string alone. Pyrogram/Kurigram output therefore requires the Holder account's Telegram user ID.
+Conversions are offline. They copy authorization and session data, not the full client state: entity caches and similar data are skipped. A Telethon StringSession does not contain the bot flag, API ID or takeout ID. Pyrogram and Kurigram output therefore needs the account's Telegram user ID.
 
-OpenTele2 writes a real Telegram Desktop `tdata` folder, including multiple accounts and an optional local passcode. The result is verified twice: OpenTele2 reloads its own output and compares auth keys, then the panel's built-in reader (`core/tdata_read.py`) parses the same folder and compares the keys again. For import, the archive is unpacked by the built-in safe extractor (link/zip-slip/size limits) and only then handed to OpenTele2.
+## Installation model
 
-Every file in `tdata` is a `TDF$` container whose header carries an `int32` app version. Telegram Desktop refuses any file whose version is higher than its own `AppVersion` (`storage/details/storage_file_utilities.cpp`, `ReadFile`: `version > AppVersion` → skip). OpenTele2 hard-codes `7003001` (7.3.1), so a client on 7.2.9 or older saw an empty folder and asked to log in. After a successful write the adapter calls `core.tdata_write.downgrade_tdata_version()`, which re-stamps the header of every TDF file to `DESKTOP_COMPAT_VERSION` (7002009) and recomputes the trailing MD5; payload bytes are untouched, and files that are already at or below that version are left alone. The content itself (three-blob legacy `key_datas`, per-account `maps`, block 75 authorization in `tdata/<HASH>s`) is the same format 7.2.9 writes, and newer clients migrate it on start.
+- Every engine is pinned to an exact wheel in `core/converters/registry.py` with a SHA-256 hash. The installer picks the wheel for the current platform without a dependency resolver; unsupported platforms are refused instead of being built silently.
+- Each adapter gets its own versioned virtual environment. The installer verifies the hash, installs the wheel without dependencies, runs an offline smoke test and only then activates it. A failed install leaves the previous environment active.
+- TGConvertor is pure Python, so its environment is fully isolated. OpenTele2 ships compiled wheels, and AndroidTelePorter needs Telethon at runtime; those two environments see the panel's Telethon through `PYTHONPATH` instead of installing a second copy.
+- Adapters run in a child Python process. Secrets go through stdin, never through command-line arguments. Payloads are ASCII JSON and the child runs with `PYTHONUTF8=1` and `PYTHONIOENCODING=utf-8`, so Windows does not mangle Cyrillic paths (`tests/test_converter_bridge.py`).
+- Update checks query GitHub Releases only for listed repositories. A one-hour cooldown is stored in `HOLDER_ROOT/runtime/converters/update_state.json`; failed network checks are rate-limited the same way and stay visible in the catalog as errors. If a newer release exists but its wheel is not reviewed and pinned, the engine stays blocked instead of upgrading silently.
+- Versioned environments are kept, but automatic rollback and a full install-log UI are not implemented yet.
 
-Both writers must also emit `tdata/<HASH>/maps` for each account. `Account::readMapWith` returns `ReadMapResult::Failed` when the file is missing, and `readMtpData()` — the reader of the root `<HASH>s` authorization file — is only reached after a successful map parse. The Holder-native writer therefore ships an empty map (empty salt/key blobs, empty encrypted stream, version below the client): the client immediately rewrites it with its own settings, but the authorization file gets read.
+## Telegram Desktop TData
 
-AndroidTelePorter is used as a `tgnet` codec, not as a `tdata` writer. Its `to_tdata` method depends on the OpenTele2 1.x API (and PyQt5/lxml at import time), so the worker replaces those imports with minimal in-process stubs, writes `userconfing.xml` with the standard library, and explicitly blocks `to_tdata`. `tdata` is always produced by the OpenTele2 adapter.
+OpenTele2 writes a complete Telegram Desktop `tdata` folder, including multiple accounts and an optional local passcode. The result is verified twice: OpenTele2 reloads its output and compares auth keys, then the built-in reader (`core/tdata_read.py`) parses the same folder and compares the keys again. On import, the archive is unpacked by the built-in safe extractor (links, zip-slip and size limits) before OpenTele2 sees it.
 
-The existing Holder Native Telethon package and Holder-native TData backup writer are unchanged and remain a separate option.
+Every file in `tdata` is a `TDF$` container with an `int32` app version in the header. Telegram Desktop skips files whose version is higher than its own (`storage/details/storage_file_utilities.cpp`, `ReadFile`). OpenTele2 hard-codes `7003001` (7.3.1), which older clients reject. After a successful write, the adapter calls `core.tdata_write.downgrade_tdata_version()`: it restamps every TDF header to `DESKTOP_COMPAT_VERSION` (7002009), recomputes the trailing MD5 and leaves payload bytes and newer files untouched. Newer clients migrate the structure on start.
 
-## Wired into the panel flows
+Both writers must also emit `tdata/<HASH>/maps` for each account. Telegram Desktop fails `Account::readMapWith` when the file is missing and never reaches `readMtpData()`, the reader of the root `<HASH>s` authorization file. The native writer ships an empty map (empty salt and key blobs, empty stream, version below the client): Telegram Desktop rewrites it with its own settings once it has read the authorization file.
 
-`tdata` export and `tdata` import both choose an engine explicitly:
+AndroidTelePorter is used only as a `tgnet` codec. Its `to_tdata` method depends on the OpenTele2 1.x API and on PyQt5/lxml at import time, so the worker replaces those imports with minimal stubs, writes `userconfing.xml` with the standard library and explicitly blocks `to_tdata`. Desktop `tdata` is always produced by the OpenTele2 adapter.
 
-- Export (`POST /api/accounts/export/tdata`, `engine` field, `accounts.html` → two format cards “TData · Holder” and “TData · Desktop”): `native` uses the Holder/Core Hub writer; `opentele2` builds a real Telegram Desktop `tdata` in the isolated venv. With `mode=separate` OpenTele2 writes one folder per account (`account_01/tdata`, `account_02/tdata`, …), with `single_common` one shared `tdata/`. The tree is zipped and checked by `validate_zip`; the job is saved with `validation="opentele2"`, so the legacy structural validator (which only understands the native layout) is skipped. The “TData · Desktop” card is enabled only when that engine reports `can_select`; otherwise the request fails with `409 EXPORT_ENGINE_UNAVAILABLE`. The hidden `engine` input follows the active card.
-- Import (`POST /api/accounts/import/tdata` and `/api/import/tdata/analyze`, `engine` form field, `base.html` → “Движок разбора архива”): `native` uses `read_tdata_sessions`; `opentele2` gets `opentele2_adapter.import_converter(python)`, a converter marked `accepts_limits` so `TdataImportService` and `PreviewService` pass `TdataLimits` through. The archive is still unpacked by the built-in safe extractor first. Missing engine → `409 IMPORT_ENGINE_UNAVAILABLE`.
-- The engine choice is per job. “Другой клиент” (TGConvertor → Pyrogram/Kurigram/GramJS) is enabled whenever TGConvertor is installed; the catalog’s global `selected_converter` no longer gates any export path.
+## Panel integration
 
-Worker payloads are pure ASCII JSON on stdin and the child process runs in UTF-8 mode (`PYTHONUTF8`, `PYTHONIOENCODING`). Without this, Windows decoded stdin with the console code page and mangled Cyrillic paths, so the engine wrote `tdata` to a broken directory. `tests/test_converter_bridge.py` guards this.
-
-
-## Engines
-
-| Engine | Intended role | Current state |
-|---|---|---|
-| Holder Native | Holder's own Telethon sessions and internal backup formats. A `.session` file may be accepted by other Telethon-based applications, but the whole Holder storage is not a portable third-party format. | Selectable; unchanged |
-| TGConvertor | Offline conversion between Telethon, Pyrogram, Kurigram and GramJS session representations. | Adapter connected; pinned 0.3.0 |
-| OpenTele2 | Telegram Desktop `tdata` read/write and multi-account storage. | Adapter connected; pinned 2.0.0; Termux native build not automated |
-| AndroidTelePorter | Telegram Android-native `tgnet` data and supported session conversions. Not a generic Desktop `tdata` writer. | Adapter connected; pinned 1.2.1 |
-
-## Release and dependency policy
-
-- GitHub Releases are queried only for explicitly listed repositories.
-- The cooldown is one hour and is persisted under `HOLDER_ROOT/runtime/converters/update_state.json`.
-- A failed network attempt is also rate-limited for one hour to avoid repeated requests on every export.
-- A failed check is never interpreted as “no update”. The error remains visible in the catalog.
-- Every engine is pinned to immutable wheel filenames and SHA-256 values. The installer picks the allowed wheel for the current platform without a dependency resolver; unsupported platforms are refused instead of rebuilt silently.
-- If a newer release is detected but its package artifact has not been reviewed and pinned, selection/export is blocked rather than silently upgraded.
-- The current installer does not yet implement arbitrary-version updates or a user-triggered rollback UI. Versioned environments are retained so rollback can be added without replacing the panel environment.
-
-## Remaining implementation stages
-
-1. Wire AndroidTelePorter into an explicit Android-source import screen that asks for `tgnet.dat` and the matching `userconfing.xml`; do not assume the app can read Telegram's private data directory.
-2. Add verified update manifests for new releases, activation/rollback controls, and a complete install log UI with copy/retry/close actions.
-3. Round-trip tests with real-world archives supplied by the user (synthetic sessions are already covered by the adapter tests; the OpenTele2 export→import loop is exercised by `HOLDER_TEST_OPENTELE2_PYTHON`).
-4. Test Termux ARMv7/ARM64, GNU/Linux x86_64/ARM64, Windows and macOS separately. No Android runtime test is claimed by the current development environment; Termux currently has no automated OpenTele2 build.
-
-The current screen and API are the foundation for these stages; they are not a claim that all external converters or the full self-updater are complete.
+- **Export** (`POST /api/accounts/export/tdata`, `engine` field): `native` uses the Holder writer; `opentele2` builds Telegram Desktop `tdata` in the isolated environment. With `mode=separate` it writes one folder per account (`account_01/tdata`, ...), with `single_common` one shared `tdata/`. The tree is zipped and checked by `validate_zip`; the job is saved with `validation="opentele2"` so the structural validator for the native layout is skipped. The Desktop card is enabled only when the engine reports `can_select`; otherwise the request fails with `409 EXPORT_ENGINE_UNAVAILABLE`. The hidden `engine` input follows the active card.
+- **Import** (`POST /api/accounts/import/tdata` and `/api/import/tdata/analyze`, `engine` field): `native` uses `read_tdata_sessions`; `opentele2` uses `opentele2_adapter.import_converter(python)`, which accepts `TdataLimits` so `TdataImportService` and `PreviewService` pass limits through. The archive is still unpacked by the built-in safe extractor first. A missing engine returns `409 IMPORT_ENGINE_UNAVAILABLE`.
+- The engine is chosen per job. The "Другой клиент" option (TGConvertor → Pyrogram/Kurigram/GramJS) is available whenever TGConvertor is installed; the catalog's global `selected_converter` no longer gates export.

@@ -263,7 +263,7 @@ def _list_view(
 
 
 def _sort_accounts(accounts: list, states: dict, sort: str) -> list:
-    """Порядок списка: статус из ТЗ, имя, последняя проверка или добавление."""
+    """Порядок списка: по статусу, имени, последней проверке или добавлению."""
     if sort == "name":
         return sorted(
             accounts,

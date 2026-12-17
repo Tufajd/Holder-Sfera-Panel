@@ -1,223 +1,371 @@
 <div align="center">
 
-<img src="docs/assets/banner.png" alt="Sfera — Holder Panel" width="720">
+<img src="docs/assets/banner.png" alt="Holder Sfera" width="720">
 
 # Holder Sfera
 
-**Локальная веб-панель для управления парком аккаунтов Telegram.**
-Один SQLite-файл, один процесс, никакой внешней телеметрии. Работает на телефоне (Termux), мини-ПК или сервере.
+**Self-hosted manager for a fleet of Telegram accounts: one encrypted SQLite file, one process, no external telemetry.**
 
-<p>
-  <a href="https://www.python.org/"><img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-3776AB?style=flat-square&logo=python&logoColor=white"></a>
-  <a href="https://fastapi.tiangolo.com/"><img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi&logoColor=white"></a>
-  <a href="https://docs.telethon.dev/"><img alt="Telethon" src="https://img.shields.io/badge/Telethon-1.45-2CA5E0?style=flat-square&logo=telegram&logoColor=white"></a>
-  <a href="https://www.sqlite.org/"><img alt="SQLite" src="https://img.shields.io/badge/SQLite-encrypted-003B57?style=flat-square&logo=sqlite&logoColor=white"></a>
-  <a href="LICENSE"><img alt="AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat-square"></a>
-  <a href="https://github.com/Tufajd/Holder-Sfera-Panel/releases"><img alt="1.0.0-beta.14" src="https://img.shields.io/badge/status-1.0.0--beta.14-orange?style=flat-square"></a>
-  <a href="#bystryy-start"><img alt="Platform" src="https://img.shields.io/badge/platform-Termux%20%7C%20Linux%20%7C%20Windows%20%7C%20macOS-lightgrey?style=flat-square"></a>
-  <a href="tests/"><img alt="pytest" src="https://img.shields.io/badge/tests-pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white"></a>
-</p>
+<a href="https://www.python.org/"><img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-3776AB?style=flat-square&logo=python&logoColor=white"></a>
+<a href="https://fastapi.tiangolo.com/"><img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi&logoColor=white"></a>
+<a href="https://docs.telethon.dev/"><img alt="Telethon" src="https://img.shields.io/badge/Telethon-1.45-2CA5E0?style=flat-square&logo=telegram&logoColor=white"></a>
+<a href="https://www.sqlite.org/"><img alt="SQLite" src="https://img.shields.io/badge/SQLite-encrypted-003B57?style=flat-square&logo=sqlite&logoColor=white"></a>
+<a href="LICENSE"><img alt="AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat-square"></a>
+<a href="https://github.com/Tufajd/Holder-Sfera-Panel/releases"><img alt="1.0.0-beta.14" src="https://img.shields.io/badge/version-1.0.0--beta.14-orange?style=flat-square"></a>
+<a href="#quick-start"><img alt="Platform" src="https://img.shields.io/badge/platform-Termux%20%7C%20Linux%20%7C%20Windows%20%7C%20macOS-lightgrey?style=flat-square"></a>
+<a href="tests/"><img alt="pytest" src="https://img.shields.io/badge/tests-pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white"></a>
+
+[Русский](#ru) · [English](#en) · [Пользовательское соглашение](#terms-ru) / [Terms of Use](#terms-en)
 
 </div>
 
 ---
 
-## Содержание
+<a id="terms-ru"></a>
+## Пользовательское соглашение
 
-1. [Возможности](#vozmozhnosti)
-2. [Как это работает](#kak-eto-rabotaet)
-3. [Быстрый старт](#bystryy-start)
-4. [Доступ к панели](#dostup-k-paneli)
-5. [Переменные окружения](#peremennye-okruzheniya)
-6. [Структура проекта](#struktura-proekta)
-7. [Разработка и тесты](#razrabotka-i-testy)
-8. [Безопасность](#bezopasnost)
-9. [Лицензия](#licenziya)
+Этот раздел — позиция автора репозитория и границы, в которых он готов его поддерживать. Он не отменяет и не заменяет лицензию [`LICENSE`](LICENSE) (AGPL-3.0) и не является дополнительным разрешением.
+
+1. **Назначение.** Holder Sfera — инструмент для управления собственными или доверенными аккаунтами Telegram. Аккаунт должен принадлежать вам или использоваться с явного согласия владельца.
+2. **Открытый код.** Код можно изучать, форкать, изменять и использовать коммерчески на условиях AGPL-3.0. При распространении и сетевом использовании сохраняйте уведомления об авторстве и предоставляйте исходники производных работ.
+3. **Запрещённые способы использования.** Категорически запрещено применять проект, его модули, фрагменты кода и форки для:
+   - стилеров, RAT, кейлоггеров, бэкдоров и любого вредоносного ПО;
+   - кражи сессий Telethon, `tdata`, `auth key`, токенов, паролей и кодов входа;
+   - несанкционированного доступа к чужим аккаунтам, устройствам или сетям;
+   - массового спама, фрода, обхода ограничений Telegram и систем защиты;
+   - создания «библиотеки модулей» для перечисленного выше, в том числе путём переписывания криптографических, TData-, session- и proxy-модулей под такие задачи.
+4. **Ответственность.** Пользователь сам отвечает за соблюдение законов своей юрисдикции, правил Telegram и прав третьих лиц. Автор не контролирует форки и модификации.
+5. **Гарантии.** Проект поставляется «как есть», без гарантий пригодности и отсутствия ошибок. Автор не отвечает за утрату данных, блокировки аккаунтов и иной ущерб от использования кода.
+6. **Поддержка.** Автор оставляет за собой право не отвечать на запросы, связанные с запрещёнными сценариями, и не принимать вклад, созданный для них.
+
+<a id="terms-en"></a>
+## Terms of Use
+
+This section states the repository author's position and the limits of the support he is willing to provide. It does not replace or amend [`LICENSE`](LICENSE) (AGPL-3.0) and grants no additional permissions.
+
+1. **Purpose.** Holder Sfera is a tool for managing your own or authorized Telegram accounts. You must own every account you operate or have explicit permission from its owner.
+2. **Open source.** You may study, fork, modify and use the code commercially under AGPL-3.0. When distributing or running a modified version as a network service, keep the authorship notices and provide the source of derivative works.
+3. **Prohibited use.** It is strictly forbidden to use this project, its modules, code snippets or forks for:
+   - stealers, RATs, keyloggers, backdoors and any other malware;
+   - stealing Telethon sessions, `tdata`, auth keys, tokens, passwords or login codes;
+   - unauthorized access to other people's accounts, devices or networks;
+   - bulk spam, fraud, bypassing Telegram limits or security controls;
+   - building a "module library" for any of the above, including rewriting the crypto, TData, session or proxy modules for those tasks.
+4. **Responsibility.** The user is solely responsible for compliance with their local laws, Telegram rules and third-party rights. The author does not control forks or modifications.
+5. **Warranty.** The project is provided "as is", without warranty of fitness or absence of defects. The author is not liable for data loss, account bans or any other damage caused by using the code.
+6. **Support.** The author may decline requests involving prohibited scenarios and reject contributions made for them.
 
 ---
 
-<a id="vozmozhnosti"></a>
-## Возможности
+<a id="ru"></a>
+# Русский
 
-| Раздел | Что умеет |
+## Что это
+
+Holder Sfera — панель для работы с парком Telegram-аккаунтов на собственном устройстве или сервере. Аккаунты добавляются входом по номеру или импортом готовых сессий, сессии хранятся в зашифрованной SQLite-базе, все действия с Telegram идут через MTProto (Telethon).
+
+Есть три варианта поставки:
+
+| Вариант | Интерфейс | Где запускается |
+|---|---|---|
+| Веб-панель | Браузер, Jinja2 + JS без сборки | Termux, Linux, Windows, macOS |
+| Android-приложение | Jetpack Compose, Python-ядро внутри APK | Android 7+ (`arm64-v8a`) |
+| Windows-приложение | Compose Desktop, встроенный Python 3.13 | Windows 10/11 x64 |
+
+Локальные приложения работают без входа по токену и без внешних каналов: их интерфейс общается с ядром через `/api/native/*` только по loopback. Веб-панель дополнительно умеет удалённый доступ через туннель и конвертеры сессий.
+
+## Что умеет
+
+| Блок | Возможности |
 |---|---|
-| Аккаунты | Добавление по номеру (код + 2FA), импорт готовых сессий: StringSession, `.session`, TData из Telegram Desktop |
-| TData | Двухфазный импорт: анализ архива без сети → выбор аккаунтов → импорт. Парсер и писатель вынесены в отдельные модули |
-| Профили устройств | Уникальные профили: импорт списка, автоназначение при импорте, чекер и применение без перелогина |
-| Экспорт | Пакетный экспорт Telethon/TData с фоновыми задачами, манифестом и импортом пакета без дублей |
-| Папки и поиск | Свои папки (по ТЗ — одна папка на аккаунт), поиск, массовый перенос, кастомное отображение |
-| Синхронизация | Фоновое обновление профилей, аватары, дата регистрации |
-| Проверки | `@SpamBot`, получение кода входа из служебного чата `777000`, отправка текста и файлов |
-| Сеть | Прокси на панель и на каждый аккаунт отдельно, health-check и failover |
-| Перенос | Экспорт/импорт/слияние панелей архивом `.holder` |
-| Уведомления | Telegram-бот, webhook, ntfy, Gotify, единый шаблон для обязательных ошибок |
-| Диагностика | Плитка «Состояние», активные проблемы, импорты, ошибки, метрики, обезличенные отчёты JSON/CSV |
-| Обслуживание | Динамические лимиты и авто-обслуживание базы: checkpoint, VACUUM, чистка |
+| Аккаунты | Вход по номеру (код и 2FA), импорт StringSession, `.session` и TData, просмотр и отзыв активных сессий, удаление с сохранением отметки |
+| TData | Собственные читатель и писатель формата, двухфазный импорт (разбор архива → выбор аккаунтов → импорт), превью без сохранения, экспорт в формате Telegram Desktop |
+| Профили устройств | Импорт списка профилей (JSON, CSV, построчный), уникальное назначение, проверка и применение к аккаунту без повторного входа |
+| Папки и поиск | Дерево папок с вложенностью и эмодзи, одна папка на аккаунт, массовый перенос, поиск по номеру, имени, username, метке и заметке, сохранённые виды списка |
+| Синхронизация | Фоновое обновление профилей по расписанию, аватары, дата регистрации, пауза при `FLOOD_WAIT` и блокировках |
+| Проверки и действия | Статус у `@SpamBot`, код входа из служебного чата `777000`, отправка текста и файлов, тепловая карта состояния аккаунтов |
+| Сеть | Режимы `direct`, `socks5`, `mtproxy`, `tun0`; прокси на панель и на каждый аккаунт отдельно, проверка и переключение при сбое |
+| Перенос | Экспорт, импорт и слияние данных панели архивом `.holder`, пакетный экспорт Telethon/TData, автобэкап базы |
+| Автобэкап TData | При старте ищет папки `tdata` и отправляет скелет аккаунтов в Telegram-бота; архив шифруется `HOLDER_TG_BACKUP_KEY` или паролем хранилища |
+| Уведомления | Telegram-бот (токен и чат в зашифрованной БД), webhook, ntfy, Gotify; в локальных приложениях каналы отключены |
+| Диагностика | Активные проблемы, метрики, журнал событий с редакцией секретов, отчёты JSON/CSV, обслуживание базы (checkpoint, VACUUM, очистка) |
+| Конвертеры | В веб-панели: Holder Native, TGConvertor 0.3.0, OpenTele2 2.0.0, AndroidTelePorter 1.2.1. Каждый ставится в отдельное окружение из закреплённого wheel с проверкой SHA-256 |
+| Доступ | `ACCESS_MODE` (`local` или `external`), токен на запуск или постоянный, доверенные прокси, устройства панели и гости |
 
----
+## Как устроено
 
-<a id="kak-eto-rabotaet"></a>
-## Как это работает
-
+```text
+Браузер / Android / Windows
+        │ HTTP + cookie-токен (или /api/native/* по loopback)
+        ▼
+FastAPI (web/, один процесс)
+        │
+        ├── core/ ──► Telethon ──► Telegram (MTProto)
+        │               │
+        │               └── python-socks / MTProxy при прокси
+        │
+        └── database/holder.db (SQLite WAL, один файл)
+              сессии и секреты прокси — AES-GCM,
+              ключ выводится из HOLDER_PASSWORD через scrypt
 ```
-Браузер ──HTTP + cookie-токен──▶ Holder (FastAPI)
-                                    │  один Telethon-клиент на аккаунт
-                                    ├─▶ Telegram (MTProto, python-socks для прокси)
-                                    │
-                                    └─▶ database/holder.db  (SQLite, один файл)
-                                          сессии аккаунтов — AES-GCM,
-                                          ключ выводится из HOLDER_PASSWORD
-```
 
-- Панель — единый процесс: `main.py` поднимает FastAPI и фоновый worker очереди задач.
-- Сессии Telegram **никогда не лежат в базе открытым текстом**: AES-GCM, ключ выводится из `HOLDER_PASSWORD`.
-- Внешняя телеметрия и CDN отсутствуют; всё хранится рядом с базой в `${HOLDER_ROOT}`.
+- `main.py` читает `.env`, собирает ядро и поднимает uvicorn с фоновым worker'ом очереди задач.
+- Сессии аккаунтов лежат только в зашифрованном виде с AAD, привязанным к `account_id`; пароль хранилища нигде не сохраняется.
+- Внешняя телеметрия и CDN отсутствуют, все данные находятся в `HOLDER_ROOT`.
 
----
-
-<a id="bystryy-start"></a>
 ## Быстрый старт
+
+Нужен Python 3.12+ (в Android-приложении используется Python 3.13).
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-# опционально: ускорение AES-IGE (cryptg), панель покажет backend в диагностике
-pip install -r requirements-optional.txt
 cp .env.example .env
 # заполните HOLDER_PASSWORD, TG_API_ID, TG_API_HASH (my.telegram.org)
 python3 main.py
 ```
 
-На Linux есть готовые помощники: `bash scripts/setup-linux.sh` создаёт `.venv`,
-ставит зависимости и `.env`; `bash scripts/run-panel.sh` запускает панель с проверкой
-`/healthz`; пример systemd-юнита — `scripts/holder-sfera.service`.
+На Linux помогают скрипты: `bash scripts/setup-linux.sh` создаёт окружение и `.env`, `bash scripts/run-panel.sh` запускает панель с проверкой `/healthz`, пример systemd-юнита лежит в `scripts/holder-sfera.service`.
 
-Панель печатает адрес и токен входа в консоль. Подробности запуска и сборки одним файлом —
-в [`BUILD.md`](BUILD.md), удалённый доступ — в [`NETWORK_ACCESS.md`](NETWORK_ACCESS.md) и [`TUNNELS.md`](TUNNELS.md),
-архитектура — в [`ARCHITECTURE.md`](ARCHITECTURE.md).
+Панель печатает адрес и токен входа в консоль. По умолчанию она слушает `127.0.0.1:8081` и доступна только с этого устройства.
 
----
+<a id="quick-start"></a>
+**Другие варианты запуска:**
 
-<a id="dostup-k-paneli"></a>
+- Android APK — сборка и установка описаны в [`docs/ANDROID.md`](docs/ANDROID.md).
+- Windows-приложение — сборка и сборка комплекта описаны в [`win-desktop/README.md`](win-desktop/README.md).
+- Один файл `holder.py` или бинарник Nuitka — [`BUILD.md`](BUILD.md).
+- Удалённый доступ — [`NETWORK_ACCESS.md`](NETWORK_ACCESS.md) и [`TUNNELS.md`](TUNNELS.md).
+
 ## Доступ к панели
-
-Режим задаётся `ACCESS_MODE`. По умолчанию панель открыта **только с этого устройства**.
 
 | Режим | Что разрешено | Вход |
 |---|---|---|
-| `local` *(по умолчанию)* | Только запросы с этого устройства (`127.0.0.1`, `::1`, `localhost`). Сеть и туннели получают `403` | Не обязателен |
-| `external` | Туннели (Cloudflare, Localtonet, Tailscale) и сеть | Токен **обязателен** (выключить нельзя) |
+| `local` (по умолчанию) | Запросы только с этого устройства (`127.0.0.1`, `::1`, `localhost`) | Не обязателен |
+| `external` | Сеть и туннели (Cloudflare, Localtonet, Tailscale) | Токен обязателен |
 
-Токен входа создаётся заново при каждом запуске и печатается в консоли. Постоянный токен —
-через `HOLDER_TOKEN_MODE=fixed` и `HOLDER_TOKEN=...` (при `external` — не короче 20 символов).
+Токен создаётся заново при каждом запуске и печатается в консоли. Постоянный токен задаётся через `HOLDER_TOKEN_MODE=fixed` и `HOLDER_TOKEN` (для `external` — не короче 20 символов).
 
-Нативное Android-приложение (Jetpack Compose + Python-сервер внутри APK, локальный режим
-без сети наружу): сборка, установка и ограничения — в [`docs/ANDROID.md`](docs/ANDROID.md).
+## Настройка
 
----
+Все параметры читаются из `.env` и окружения; шаблон со всеми ключами — [`.env.example`](.env.example). После правки `.env` перезапустите панель.
 
-<a id="peremennye-okruzheniya"></a>
-## Переменные окружения
-
-Все настройки — в `.env` (шаблон — [`.env.example`](.env.example)). После изменения перезапустите панель.
-
-| Переменная | По умолчанию | Описание |
+| Переменная | По умолчанию | Назначение |
 |---|---|---|
-| `HOLDER_ROOT` | каталог проекта | Корень приложения. Внутри создаются `database/`, `sessions/`, `exports/`, `imports/`, `logs/`, `tmp/`, `backups/` |
-| `HOLDER_PASSWORD` | — | Пароль хранилища, шифрует сессии. **Не теряйте** — восстановить нельзя |
-| `TG_API_ID` | — | API ID из [my.telegram.org](https://my.telegram.org). Алиас: `TELEGRAM_API_ID` |
-| `TG_API_HASH` | — | API hash из my.telegram.org. Алиас: `TELEGRAM_API_HASH` |
-| `HOLDER_HOST` | `127.0.0.1` | Адрес панели. Алиас: `HOST` |
-| `HOLDER_PORT` | `8081` | Порт панели. Алиас: `PORT` |
-| `ACCESS_MODE` | `local` | `local` — только это устройство; `external` — туннели и сеть (вход по токену) |
-| `AUTH_ENABLED` | `true` | Вход по токену. При `external` выключить нельзя |
-| `TRUSTED_PROXIES` | пусто\* | Прокси, чьим `X-Forwarded-For` / `CF-Connecting-IP` доверять. \*При `HOLDER_TUNNELS` или `HOLDER_ALLOWED_HOSTS` по умолчанию `127.0.0.1,::1`; явное значение (включая пустое) главнее |
-| `HOLDER_TOKEN_MODE` | `launch` | `launch` — токен на запуск; `fixed` — постоянный |
-| `HOLDER_TOKEN` | — | Постоянный токен (при `fixed`; при `external` от 20 символов) |
-| `HOLDER_TUNNELS` | — | Пресеты имён хостов: `cloudflare`, `localtonet`, `tailscale`, `all` |
-| `HOLDER_ALLOWED_HOSTS` | — | Свои домены через запятую (`*.домен`, CIDR) |
-| `HOLDER_COOKIE_SECURE` | `auto` | Флаг `Secure` у cookie входа |
-| `HOLDER_BACKUP_KEEP` | `7` | Сколько бэкапов базы хранить |
-| `HOLDER_BACKUP_HOURS` | `12` | Интервал автобэкапа, часы |
-| `HOLDER_TDATA_BACKUP` | `1` | Автобэкап TData при старте панели: `0` — выключить |
-| `HOLDER_TG_BOT_TOKEN` | — | Токен Telegram-бота для автобэкапа TData (в локальном приложении; в обычной панели берётся бот уведомлений из БД) |
-| `HOLDER_TG_CHAT_ID` | — | Чат/канал получателя архивов TData (числовой id или `@канал`) |
+| `HOLDER_ROOT` | каталог проекта | Корень данных: `database/`, `sessions/`, `exports/`, `imports/`, `logs/`, `tmp/`, `backups/` |
+| `HOLDER_PASSWORD` | — | Пароль хранилища. Потеря необратима |
+| `TG_API_ID`, `TG_API_HASH` | — | Ключи приложения из [my.telegram.org](https://my.telegram.org); алиасы `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` |
+| `HOLDER_HOST`, `HOLDER_PORT` | `127.0.0.1`, `8081` | Адрес и порт панели; алиасы `HOST`, `PORT` |
+| `ACCESS_MODE` | `local` | `local` — только это устройство, `external` — сеть и туннели |
+| `AUTH_ENABLED` | `true` | Вход по токену; при `external` выключить нельзя |
+| `HOLDER_TOKEN_MODE` | `launch` | `launch` — новый токен на запуск, `fixed` — постоянный |
+| `HOLDER_TOKEN` | — | Постоянный токен; алиас `AUTH_SECRET` |
+| `HOLDER_NET_MODE` | `direct` | `direct`, `socks5`, `mtproxy`, `tun0` |
+| `HOLDER_BACKUP_KEEP`, `HOLDER_BACKUP_HOURS` | `7`, `12` | Сколько хранить бэкапов базы и как часто их делать |
+| `HOLDER_TDATA_BACKUP` | `1` | Автобэкап TData при старте; `0` выключает |
+| `HOLDER_TG_BOT_TOKEN`, `HOLDER_TG_CHAT_ID` | — | Бот и чат для автобэкапа TData; в локальных приложениях это единственный источник, в веб-панели сначала берётся бот уведомлений из БД |
 | `HOLDER_TG_BACKUP_KEY` | `HOLDER_PASSWORD` | Пароль шифрования архива TData |
-| `HOLDER_NET_MODE` | `direct` | Сеть: `direct`, `socks5`, `mtproxy`, `tun0` (VPN на Android) |
+| `TRUSTED_PROXIES` | пусто | Прокси, чьим `X-Forwarded-For` / `CF-Connecting-IP` доверять |
+| `HOLDER_TUNNELS`, `HOLDER_ALLOWED_HOSTS` | — | Ограничение допустимых имён хоста для туннелей |
 
-Остальные ключи (сеть, лимиты импорта и TData, scrypt, свои пути) с комментариями и значениями по умолчанию — в [`.env.example`](.env.example).
+Остальные ключи (лимиты импорта и TData, scrypt, пути каталогов, интервалы синхронизации) с комментариями и значениями по умолчанию перечислены в [`.env.example`](.env.example).
 
-<details>
-<summary>Допустимые имена переменных (алиасы)</summary>
+## Структура репозитория
 
-Короткие и длинные имена эквивалентны: `HOST`/`HOLDER_HOST`, `PORT`/`HOLDER_PORT`,
-`TG_API_ID`/`TELEGRAM_API_ID`, `TG_API_HASH`/`TELEGRAM_API_HASH`. Значения можно брать в кавычки,
-после значения допустим комментарий через ` #`.
-
-</details>
-
----
-
-<a id="struktura-proekta"></a>
-## Структура проекта
-
-| Путь | Что |
+| Путь | Содержимое |
 |---|---|
 | `main.py` | Точка входа: конфиг, сборка ядра, запуск FastAPI и worker |
-| `core/` | Доменный слой: `db.py`, `crypto.py`, `auth_fsm.py`, Telethon-порты, импорт TData, задачи, экспорт, диагностика, обслуживание |
-| `core/converters/` | Адаптеры конвертеров сессий (см. [`docs/CONVERTERS.md`](docs/CONVERTERS.md)) |
-| `web/` | FastAPI-приложение: маршруты, безопасность доступа, шаблоны, статика |
-| `web/routes/` | HTTP-маршруты панели |
-| `web/static/`, `web/templates/` | Интерфейс: HTML + CSS + JS без сборки |
-| `database/` | SQLite-база `holder.db`, миграции, аватары, загрузки *(данные не в git)* |
-| `tools/` | Сборка монолита/Nuitka, `check_password`, синхронизация снимков `sources/`, упаковка Windows-сборки, фейковый SOCKS5 для тестов |
-| `scripts/` | Linux-запуск (`setup-linux.sh`, `run-panel.sh`) и systemd-юнит |
-| `android-chaquopy/` | Нативное Android-приложение (Jetpack Compose + Python внутри APK) |
-| `win-desktop/` | Нативное Windows-приложение (Compose Desktop + встроенный Python) |
-| `tests/` | Набор pytest, property-тесты Hypothesis и проверка мёртвого кода vulture |
-| `docs/` | Дополнительная документация (`ANDROID.md`, `CONVERTERS.md`, `WORKLOG.md`) |
-| `ARCHITECTURE.md`, `BUILD.md`, `NETWORK_ACCESS.md`, `TUNNELS.md`, `SECURITY.md` | Архитектура, сборка, доступ, туннели, безопасность |
+| `core/` | Доменный слой: БД, крипто, аккаунты, папки, задачи, импорт и экспорт TData/Telethon, сеть, диагностика, обслуживание |
+| `core/converters/` | Изолированные адаптеры конвертеров сессий, см. [`docs/CONVERTERS.md`](docs/CONVERTERS.md) |
+| `web/` | FastAPI-приложение: маршруты, доступ, безопасность, шаблоны и статика |
+| `database/` | Миграции SQLite; сама база и пользовательские данные в git не хранятся |
+| `android-chaquopy/` | Android-приложение: Compose, Chaquopy, модуль Core Hub |
+| `win-desktop/` | Windows-приложение: Compose Desktop, Rust-помощник |
+| `tools/` | Сборка монолита и Nuitka, упаковка Windows, проверка пароля, синхронизация снимков `sources/` |
+| `scripts/` | Linux-скрипты запуска, systemd-юнит, сборка APK |
+| `tests/` | Тесты pytest, property-тесты Hypothesis |
+| `docs/` | Документация по Android, конвертерам и ресурсы README |
+| `ARCHITECTURE.md`, `BUILD.md`, `CHANGES.md`, `SECURITY.md`, `NETWORK_ACCESS.md`, `TUNNELS.md` | Архитектура, сборка, история изменений, безопасность, доступ и туннели |
 
----
-
-<a id="razrabotka-i-testy"></a>
-## Разработка и тесты
+## Разработка и проверки
 
 ```bash
 pip install -r requirements-dev.txt   # рантайм + pytest, ruff, hypothesis, vulture, mutmut
-ruff check .                           # линт (E4/E7/E9/F, длина строки 120)
-python -m pytest -q                    # тесты (включая property-тесты Hypothesis)
-python -m vulture                      # неиспользуемый код (конфиг в pyproject.toml)
+ruff check .                           # линтер: E4/E7/E9/F, длина строки 120
+python -m pytest -q                    # тесты
+python -m vulture                      # мёртвый код, настройки в pyproject.toml
 ```
 
-Таргет — Python **3.12** (`pyproject.toml`: ruff `py312`, pyright `3.12`). Property-тесты
-(`tests/test_properties.py`) проверяют парсеры адресов, конфига, TData и архивы на
-случайных входах; мутационное тестирование `mutmut` настроено на `core/`. Перед коммитом
-прогоняйте `ruff check .`, `python -m pytest -q` и `python -m vulture`.
+Целевая версия Python — 3.12. CI (`.github/workflows/quality.yml`) запускает ruff, vulture и pytest на Linux. Перед коммитом прогоняйте все три проверки.
 
----
-
-<a id="bezopasnost"></a>
 ## Безопасность
 
-- Сессии шифруются AES-GCM; ключ выводится из `HOLDER_PASSWORD` через **scrypt** (`N=2^15, r=8, p=1` по умолчанию, случайная соль; параметры задаются `HOLDER_SCRYPT_N/R/P`) — **без пароля данные не восстановить**.
-- Зависимости ставятся из `requirements.txt` (там же `python-multipart` для разбора форм); запуск системным Python без них даёт ошибки на первом же POST. `main.py` проверяет зависимости при старте и печатает, чего не хватает.
-- `requirements-optional.txt` добавляет только ускоритель AES-IGE (`cryptg`); без него Telethon использует `libssl` или `pyaes`. Активный backend виден в «Диагностике».
-- `ACCESS_MODE=local` режет любой сетевой доступ; `external` требует токен входа.
-- Журнал событий редактирует секреты на записи: коды, пароли, ключи, сессии и содержимое прокси в `meta` не попадают.
-- `.env`, база, `sessions/`, `logs/`, `backups/` исключены из git (см. `.gitignore`).
+- Сессии и секреты прокси шифруются AES-GCM; ключ выводится из `HOLDER_PASSWORD` через scrypt (`N=2^15, r=8, p=1`, случайная соль, параметры меняются через `HOLDER_SCRYPT_N/R/P`).
+- `ACCESS_MODE=local` блокирует любой сетевой доступ; `external` требует токен.
+- Журнал, диагностика и уведомления редактируют секреты: коды, пароли, ключи и сессии в них не попадают.
+- `.env`, база, `sessions/`, `logs/`, `backups/` исключены из git.
+- Подробнее — в [`SECURITY.md`](SECURITY.md).
+
+## Лицензия
+
+Проект распространяется по GNU Affero General Public License v3.0 ([`LICENSE`](LICENSE)). Сторонние компоненты сохраняют свои лицензии: Telethon — MIT, `cryptography` — Apache-2.0/BSD, `mcu.js` — Apache-2.0 ([`web/static/mcu.LICENSE.txt`](web/static/mcu.LICENSE.txt)). Проект не связан с Telegram.
 
 ---
 
-<a id="licenziya"></a>
-## Лицензия
+<a id="en"></a>
+# English
 
-Проект распространяется по **GNU Affero General Public License v3.0** ([`LICENSE`](LICENSE)).
-Сторонние компоненты сохраняют свои лицензии: Telethon — MIT, `cryptography` — Apache-2.0/BSD,
-`mcu.js` — Apache-2.0 (уведомление в [`web/static/mcu.LICENSE.txt`](web/static/mcu.LICENSE.txt)).
+## What it is
+
+Holder Sfera is a panel for managing a fleet of Telegram accounts on your own device or server. Accounts are added either by phone sign-in or by importing existing sessions; sessions are stored in an encrypted SQLite database, and all Telegram traffic goes over MTProto via Telethon.
+
+There are three builds:
+
+| Build | Interface | Runs on |
+|---|---|---|
+| Web panel | Browser, Jinja2 + plain JS | Termux, Linux, Windows, macOS |
+| Android app | Jetpack Compose, Python core inside the APK | Android 7+ (`arm64-v8a`) |
+| Windows app | Compose Desktop, embedded Python 3.13 | Windows 10/11 x64 |
+
+The desktop and mobile apps run without token login or external notification channels: their UI talks to the core through `/api/native/*` over loopback only. The web panel additionally supports remote access through tunnels and session converters.
+
+## Features
+
+| Area | Details |
+|---|---|
+| Accounts | Sign-in by phone (code and 2FA), import of StringSession, `.session` and TData, listing and revoking active sessions, deletion that keeps a tombstone |
+| TData | Own reader and writer, two-phase import (archive preview, account selection, import), preview without saving, export in Telegram Desktop format |
+| Device profiles | Import from JSON, CSV or line lists, unique assignment, validation and applying to an account without signing in again |
+| Folders and search | Nested folder tree with emoji, one folder per account, bulk moves, search by phone, name, username, tag and note, saved list views |
+| Sync | Scheduled background profile refresh, avatars, registration date, pause on `FLOOD_WAIT` and account limits |
+| Checks and actions | `@SpamBot` status, login code from the `777000` service chat, sending text and files, account health heatmap |
+| Network | `direct`, `socks5`, `mtproxy`, `tun0` modes; panel-level and per-account proxies with health checks and failover |
+| Portability | Export, import and merge of panel data as a `.holder` archive, batch Telethon/TData export, automatic database backups |
+| TData backup | On startup scans for `tdata` folders and sends the account skeleton to a Telegram bot; the archive is encrypted with `HOLDER_TG_BACKUP_KEY` or the storage password |
+| Notifications | Telegram bot (token and chat stored encrypted in the database), webhook, ntfy, Gotify; disabled in the local apps |
+| Diagnostics | Active problems, metrics, event log with secret redaction, JSON/CSV reports, database maintenance (checkpoint, VACUUM, cleanup) |
+| Converters | In the web panel: Holder Native, TGConvertor 0.3.0, OpenTele2 2.0.0, AndroidTelePorter 1.2.1. Each engine is installed into an isolated environment from a pinned wheel with SHA-256 verification |
+| Access | `ACCESS_MODE` (`local` or `external`), per-launch or fixed token, trusted proxies, panel devices and guest access |
+
+## How it works
+
+```text
+Browser / Android / Windows
+        │ HTTP + cookie token (or /api/native/* over loopback)
+        ▼
+FastAPI (web/, single process)
+        │
+        ├── core/ ──► Telethon ──► Telegram (MTProto)
+        │               │
+        │               └── python-socks / MTProxy when a proxy is set
+        │
+        └── database/holder.db (SQLite WAL, single file)
+              sessions and proxy secrets — AES-GCM,
+              key derived from HOLDER_PASSWORD via scrypt
+```
+
+- `main.py` loads `.env`, assembles the core and starts uvicorn with a background job worker.
+- Account sessions are stored encrypted with AAD bound to the `account_id`; the storage password is never written to disk.
+- There is no external telemetry or CDN; all data lives under `HOLDER_ROOT`.
+
+## Quick start
+
+Python 3.12+ is required (the Android app bundles Python 3.13).
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+# set HOLDER_PASSWORD, TG_API_ID, TG_API_HASH (my.telegram.org)
+python3 main.py
+```
+
+On Linux, `bash scripts/setup-linux.sh` creates the virtualenv and `.env`, and `bash scripts/run-panel.sh` starts the panel and waits for `/healthz`. A ready systemd unit is in `scripts/holder-sfera.service`.
+
+The panel prints its address and login token to the console. By default it listens on `127.0.0.1:8081` and accepts requests from the local machine only.
+
+**Other builds:**
+
+- Android APK: see [`docs/ANDROID.md`](docs/ANDROID.md).
+- Windows app: see [`win-desktop/README.md`](win-desktop/README.md).
+- Single-file `holder.py` or Nuitka binary: see [`BUILD.md`](BUILD.md).
+- Remote access: see [`NETWORK_ACCESS.md`](NETWORK_ACCESS.md) and [`TUNNELS.md`](TUNNELS.md).
+
+## Panel access
+
+| Mode | Allowed | Login |
+|---|---|---|
+| `local` (default) | Requests from this machine only (`127.0.0.1`, `::1`, `localhost`) | Optional |
+| `external` | Network and tunnels (Cloudflare, Localtonet, Tailscale) | Token required |
+
+The login token is regenerated on every start and printed to the console. A persistent token is configured with `HOLDER_TOKEN_MODE=fixed` and `HOLDER_TOKEN` (at least 20 characters for `external`).
+
+## Configuration
+
+All settings come from `.env` and the environment; the full commented template is [`.env.example`](.env.example). Restart the panel after editing `.env`.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `HOLDER_ROOT` | project directory | Data root: `database/`, `sessions/`, `exports/`, `imports/`, `logs/`, `tmp/`, `backups/` |
+| `HOLDER_PASSWORD` | — | Storage password. Losing it is irreversible |
+| `TG_API_ID`, `TG_API_HASH` | — | API credentials from [my.telegram.org](https://my.telegram.org); aliases `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` |
+| `HOLDER_HOST`, `HOLDER_PORT` | `127.0.0.1`, `8081` | Listen address and port; aliases `HOST`, `PORT` |
+| `ACCESS_MODE` | `local` | `local` — this machine only, `external` — network and tunnels |
+| `AUTH_ENABLED` | `true` | Token login; cannot be disabled with `external` |
+| `HOLDER_TOKEN_MODE` | `launch` | `launch` — new token per start, `fixed` — persistent |
+| `HOLDER_TOKEN` | — | Persistent token; alias `AUTH_SECRET` |
+| `HOLDER_NET_MODE` | `direct` | `direct`, `socks5`, `mtproxy`, `tun0` |
+| `HOLDER_BACKUP_KEEP`, `HOLDER_BACKUP_HOURS` | `7`, `12` | Database backup retention and interval |
+| `HOLDER_TDATA_BACKUP` | `1` | TData backup at startup; `0` disables it |
+| `HOLDER_TG_BOT_TOKEN`, `HOLDER_TG_CHAT_ID` | — | Bot and chat for TData backup; the only source in the local apps, while the web panel prefers the notification bot stored in the database |
+| `HOLDER_TG_BACKUP_KEY` | `HOLDER_PASSWORD` | Encryption password for the TData archive |
+| `TRUSTED_PROXIES` | empty | Proxies whose `X-Forwarded-For` / `CF-Connecting-IP` headers are trusted |
+| `HOLDER_TUNNELS`, `HOLDER_ALLOWED_HOSTS` | — | Restrict allowed host names for tunnels |
+
+The remaining keys (import and TData limits, scrypt parameters, directory paths, sync intervals) are listed with comments and defaults in [`.env.example`](.env.example).
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `main.py` | Entrypoint: config, core assembly, FastAPI and worker startup |
+| `core/` | Domain layer: database, crypto, accounts, folders, jobs, TData/Telethon import and export, networking, diagnostics, maintenance |
+| `core/converters/` | Isolated session converter adapters, see [`docs/CONVERTERS.md`](docs/CONVERTERS.md) |
+| `web/` | FastAPI app: routes, access control, security, templates and static files |
+| `database/` | SQLite migrations; the database itself and user data are not tracked |
+| `android-chaquopy/` | Android app: Compose, Chaquopy, Core Hub module |
+| `win-desktop/` | Windows app: Compose Desktop, Rust helper |
+| `tools/` | Monolith and Nuitka builders, Windows packaging, password check, sync of `sources/` snapshots |
+| `scripts/` | Linux launch scripts, systemd unit, APK build helpers |
+| `tests/` | pytest suite and Hypothesis property tests |
+| `docs/` | Android and converter documentation, README assets |
+| `ARCHITECTURE.md`, `BUILD.md`, `CHANGES.md`, `SECURITY.md`, `NETWORK_ACCESS.md`, `TUNNELS.md` | Architecture, builds, changelog, security, remote access and tunnels |
+
+## Development and checks
+
+```bash
+pip install -r requirements-dev.txt   # runtime + pytest, ruff, hypothesis, vulture, mutmut
+ruff check .                           # linter: E4/E7/E9/F, line length 120
+python -m pytest -q                    # test suite
+python -m vulture                      # dead code, configured in pyproject.toml
+```
+
+The target Python version is 3.12. CI (`.github/workflows/quality.yml`) runs ruff, vulture and pytest on Linux. Run all three checks before committing.
+
+## Security
+
+- Sessions and proxy secrets are encrypted with AES-GCM; the key is derived from `HOLDER_PASSWORD` via scrypt (`N=2^15, r=8, p=1`, random salt, tunable through `HOLDER_SCRYPT_N/R/P`).
+- `ACCESS_MODE=local` blocks all network access; `external` requires a token.
+- Logs, diagnostics and notifications redact secrets: codes, passwords, keys and sessions never reach them.
+- `.env`, the database, `sessions/`, `logs/` and `backups/` are excluded from git.
+- See [`SECURITY.md`](SECURITY.md) for details.
+
+## License
+
+Licensed under the GNU Affero General Public License v3.0 ([`LICENSE`](LICENSE)). Third-party components keep their own licenses: Telethon — MIT, `cryptography` — Apache-2.0/BSD, `mcu.js` — Apache-2.0 ([`web/static/mcu.LICENSE.txt`](web/static/mcu.LICENSE.txt)). Not affiliated with Telegram.
 
 ---
 
 <div align="center">
-<sub>Holder Sfera — локальное хранилище и инструмент управления аккаунтами. Не аффилирован с Telegram.</sub>
+<sub>Holder Sfera — local storage and account management tool. <a href="#terms-ru">Соглашение</a> · <a href="#terms-en">Terms</a> · <a href="LICENSE">AGPL-3.0</a></sub>
 </div>

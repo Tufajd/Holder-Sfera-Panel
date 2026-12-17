@@ -1291,7 +1291,7 @@ def test_folder_edit_route_changes_everything_at_once(client, db):
     assert cycle.status_code == 400
 
 
-# --- ТЗ: дашборд, синхронизация, SPA-страницы, бренд -----------------
+# --- дашборд, синхронизация, SPA-страницы, бренд ----------------------
 
 
 def test_dashboard_preview_is_exactly_five_with_remainder(client, db):
@@ -1383,7 +1383,7 @@ def test_folders_page_has_default_folder_and_drawers(client, db):
     assert "Мои аккаунты" in page
 
 
-# --- ТЗ: карточки, шторка, целостность, перенос, сессии, карта -------
+# --- карточки, шторка, целостность, перенос, сессии, карта ------------
 
 
 def test_view_switch_is_post_with_csrf_and_persists(client, db):

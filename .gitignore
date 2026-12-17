@@ -8,6 +8,7 @@ database/*.db-wal
 database/*.db-shm
 database/*.db.bak
 database/*.db.pre-migrate-*
+database/*.holder.lock
 database/avatars/
 database/uploads/
 sessions/
@@ -35,8 +36,6 @@ venv/
 dist/
 .serena/
 
-# superpowers workspace
-.superpowers/
 
 # android toolchain + build artifacts
 toolchain/

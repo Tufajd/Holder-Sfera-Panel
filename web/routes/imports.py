@@ -35,7 +35,7 @@ router = APIRouter(prefix=PREFIX)
 
 
 def _failure(error: ImportSessionError | str, message: str | None = None) -> JSONResponse:
-    """Ответ-ошибка в формате ТЗ."""
+    """Ответ-ошибка импорта с кодом и текстом."""
     code = error.error_code if isinstance(error, ImportSessionError) else error
     text = error.message if isinstance(error, ImportSessionError) else (message or text_for(code))
     return JSONResponse(

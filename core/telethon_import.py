@@ -331,7 +331,7 @@ class TelethonImportService:
 
     @staticmethod
     def _to_import_error(exc: BaseException, source: str) -> ImportSessionError:
-        """Свести любой сбой к коду ТЗ; порядок важен: частные типы раньше общих."""
+        """Свести любой сбой к коду ошибки импорта; частные типы проверяются раньше общих."""
         if isinstance(exc, ImportSessionError):
             return exc
         if isinstance(exc, SessionFormatError):

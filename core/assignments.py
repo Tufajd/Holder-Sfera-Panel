@@ -1,4 +1,4 @@
-"""Привязка аккаунта к папке: по ТЗ одна папка на аккаунт.
+"""Привязка аккаунта к папке: у аккаунта может быть только одна папка.
 
 Выбор новой папки заменяет старую в одной транзакции. Повторный выбор
 той же папки ничего не меняет, поэтому кнопку можно нажимать дважды.
@@ -78,7 +78,7 @@ def unassign(db: Database, account_id: int, folder_id: int) -> bool:
 
 
 def folder_ids(conn: sqlite3.Connection, account_id: int) -> set[int]:
-    """Множество id папок аккаунта (по ТЗ не больше одной)."""
+    """Множество id папок аккаунта (на практике не больше одной)."""
     rows = conn.execute(
         "SELECT folder_id FROM account_folders WHERE account_id = ?", (account_id,)
     ).fetchall()

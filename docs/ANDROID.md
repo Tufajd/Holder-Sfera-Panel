@@ -63,7 +63,7 @@ Python 3.13, `arm64-v8a`) и нативный интерфейс на Jetpack Co
     матовость панелей. Всё хранится в `SharedPreferences("holder_ui")`.
   - Фон: `Bgfx.kt` — Compose Canvas-движок эффектов (aurora, waves, stars, grid, embers, rain,
     snow, matrix, sakura, fireflies, meteor, bubbles, nebula; картинка в режимах zoom/scaled/
-    stretched/centered/wallpaper). При облегчённом режиме — статичный кадр.
+    stretched/centered/wallpaper). В облегчённом режиме рисуется статичный кадр.
   - Компоненты: `Ui.kt` — стеклянные карточки, кнопки, поля, свои выпадающие списки, переключатели,
     сегменты, бейджи, диалоги/шторки, тосты, выбор файла. Длинные списки рендерятся лениво
     с общим `LazyListState`.

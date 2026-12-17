@@ -1,7 +1,6 @@
-/* Holder Sfera — новый визуальный слой.
+/* Holder Sfera — оформление панели.
  * Один файл без внешних запросов: шрифты локальные, иконки — CSS/SVG в разметке.
- * Все прежние классы и хуки (data-*, .sheet, .drawer, #nav .nav-ink) сохранены,
- * поэтому логика app.js работает без изменений. */
+ * Классы и хуки (data-*, .sheet, .drawer, #nav .nav-ink) рассчитаны на app.js. */
 
 @font-face{font-family:"Apple Color Emoji";src:url(fonts/AppleColorEmoji.ttf) format("truetype");font-weight:400;font-style:normal;font-display:swap}
 @font-face{font-family:"Onest";font-style:normal;font-weight:100 900;font-display:swap;src:url(fonts/onest-cyrillic-wght-normal.woff2) format("woff2");unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
@@ -1006,7 +1005,7 @@ html{scroll-behavior:smooth}
 }
 
 /* ============================================================
-   21. Бесшовный переход: вход → обзор
+   21. Переход после входа: логин → обзор
    ============================================================ */
 @keyframes veilSpin{to{transform:rotate(360deg)}}
 @keyframes veilRing{to{transform:rotate(-360deg)}}
