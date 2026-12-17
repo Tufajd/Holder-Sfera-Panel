@@ -1,0 +1,16 @@
+[package]
+name = "holder-helper"
+version = "1.0.0"
+edition = "2021"
+description = "Holder Sfera native helper: hashing, storage scan, archive inspection"
+
+[[bin]]
+name = "holder-helper"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+strip = true
+lto = true
+codegen-units = 1
+panic = "abort"

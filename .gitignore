@@ -52,6 +52,14 @@ android-chaquopy/.gradle/
 android-chaquopy/local.properties
 android-chaquopy/**/build/
 
+# win-desktop (Gradle/Rust/staging)
+win-desktop/.gradle/
+win-desktop/.kotlin/
+win-desktop/**/build/
+win-desktop/dist-stage/
+win-desktop/rust/target/
+win-desktop/holder-helper.exe
+
 # состояние рантайма и бэкапы правок
 runtime/
 *.py.bak
