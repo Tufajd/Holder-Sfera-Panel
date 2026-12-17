@@ -1,0 +1,4 @@
+# Опциональное ускорение AES-IGE для Telethon (чтение и запись TData, медиа).
+# Telethon подхватывает cryptg автоматически; без него работает libssl или pyaes.
+# Установка: pip install -r requirements-optional.txt
+cryptg>=0.4

@@ -47,6 +47,7 @@
       <div class="k">Аптайм</div>
       <div class="v">{{ overview.uptime_seconds // 3600 }} ч</div>
       <div class="muted small">версия парсера {{ overview.parser_version }}</div>
+      <div class="muted small">AES-IGE: {{ overview.crypto.aes_backend or '—' }}</div>
     </div>
   </div>
   <div class="actions">

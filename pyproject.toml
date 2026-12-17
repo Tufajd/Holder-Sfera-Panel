@@ -17,3 +17,13 @@ select = ["E4", "E7", "E9", "F"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["E702", "F401", "F811"]
+
+[tool.vulture]
+paths = ["core", "web", "tools", "main.py"]
+min_confidence = 80
+
+[tool.mutmut]
+paths_to_mutate = "core"
+tests_dir = "tests"
+runner = "pytest -x -q"
+

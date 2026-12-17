@@ -28,6 +28,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
+.hypothesis/
+.mutmut-cache/
 venv/
 .venv/
 dist/
@@ -42,6 +44,8 @@ android/build/
 android/gen/
 *.apk
 *.keystore
+*.jks
+*.p12
 
 # android-chaquopy (Gradle)
 android-chaquopy/.gradle/

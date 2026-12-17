@@ -17,7 +17,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
-from core import metrics as metrics_repo
+from core import crypto_backend, metrics as metrics_repo
 from core import problems as problems_repo
 from core import runtime_settings
 from core.version import (
@@ -159,6 +159,7 @@ def _overview(deps: AppDeps, request: Request) -> dict[str, Any]:
         "size": house,
         "app_version": APP_VERSION,
         "parser_version": TDATA_PARSER_VERSION,
+        "crypto": crypto_backend.crypto_overview(),
         "preview_format_version": PREVIEW_FORMAT_VERSION,
         "report_format_version": REPORT_FORMAT_VERSION,
         "uptime_seconds": _uptime(request.app),
