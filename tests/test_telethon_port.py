@@ -56,6 +56,25 @@ def test_spambot_resolves_username_and_reads_reply(monkeypatch):
     assert client.sent == [("spambot-entity", "/start")]
 
 
+def test_check_api_requests_nearest_dc():
+    from telethon.tl.functions.help import GetNearestDcRequest
+
+    class FakeApiClient:
+        def __init__(self) -> None:
+            self.requests: list[Any] = []
+
+        async def __call__(self, request: Any) -> Any:
+            self.requests.append(request)
+            return object()
+
+    client = FakeApiClient()
+    port = build_port(client)
+    asyncio.run(port.check_api())
+
+    assert len(client.requests) == 1
+    assert isinstance(client.requests[0], GetNearestDcRequest)
+
+
 def test_spambot_missing_entity_is_domain_error():
     class MissingClient:
         async def get_entity(self, target: str) -> str:

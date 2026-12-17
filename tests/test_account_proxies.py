@@ -207,6 +207,55 @@ def test_failover_all_failed_and_non_transport_stops():
     assert attempts == [1]
 
 
+def test_check_proxy_verifies_telegram_api(db, vault, tmp_path, ready_account, monkeypatch):
+    import core.telethon_port as telethon_port
+
+    settings = make_settings(
+        tmp_path, api_id=11, api_hash="0123456789abcdef0123456789abcdef"
+    )
+    proxy_id = proxies.add_proxy(db, vault, ready_account, spec())
+    calls: list[str] = []
+
+    class FakeHealthPort:
+        def __init__(self, api_id, api_hash, **kwargs):
+            self.kwargs = kwargs
+
+        async def connect(self):
+            calls.append("connect")
+
+        async def check_api(self):
+            calls.append("api")
+
+        async def close(self):
+            calls.append("close")
+
+    monkeypatch.setattr(telethon_port, "TelethonPort", FakeHealthPort)
+    label = asyncio.run(
+        proxies.check_proxy(db, vault, settings, ready_account, proxy_id)
+    )
+    assert label == "SOCKS5 127.0.0.1:1080"
+    assert calls == ["connect", "api", "close"]
+    row = db.conn.execute(
+        "SELECT last_ok_at, last_error FROM account_proxies WHERE id = ?", (proxy_id,)
+    ).fetchone()
+    assert row["last_ok_at"] and row["last_error"] is None
+
+    class FailingPort(FakeHealthPort):
+        async def check_api(self):
+            calls.append("api_fail")
+            raise TransportError("api dead")
+
+    monkeypatch.setattr(telethon_port, "TelethonPort", FailingPort)
+    calls.clear()
+    with pytest.raises(TransportError):
+        asyncio.run(proxies.check_proxy(db, vault, settings, ready_account, proxy_id))
+    assert calls == ["connect", "api_fail", "close"]
+    row = db.conn.execute(
+        "SELECT last_ok_at, last_error FROM account_proxies WHERE id = ?", (proxy_id,)
+    ).fetchone()
+    assert row["last_error"] == "TransportError"
+
+
 def test_account_page_and_routes(db, vault, tmp_path, ready_account):
     app = create_app(
         make_settings(tmp_path), db, vault,

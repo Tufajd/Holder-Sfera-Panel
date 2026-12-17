@@ -504,6 +504,7 @@ async def check_proxy(
     )
     try:
         await port.connect()
+        await port.check_api()
     except Exception as exc:
         mark_error(db, proxy_id, type(exc).__name__)
         raise

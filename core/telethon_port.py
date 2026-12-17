@@ -191,6 +191,20 @@ class TelethonPort:
             **options,
         )
 
+    async def check_api(self) -> None:
+        """Проверить, что соединение доходит до API Telegram (`help.getNearestDc`).
+
+        TCP-подключение через прокси может состояться, даже если прокси
+        обрывает или подменяет MTProto-трафик. Лёгкий запрос `help.getNearestDc`
+        подтверждает, что сессия реально отвечает от имени Telegram.
+
+        Raises:
+            TransportError: API не ответил через это соединение.
+        """
+        from telethon.tl.functions.help import GetNearestDcRequest
+
+        await _translated(self._client(GetNearestDcRequest()))
+
     async def connect(self) -> None:
         """Установить соединение и проверить, что оно живое.
 
