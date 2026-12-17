@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -70,7 +71,7 @@ def make_job(account_id: int, **payload) -> Job:
 
 def temp_upload(name: str = "note.txt", body: bytes = b"hello") -> Path:
     """Файл во временном каталоге того же вида, что делает панель."""
-    folder = Path("/tmp") / f"holder-{uuid.uuid4().hex}"
+    folder = Path(tempfile.gettempdir()) / f"holder-{uuid.uuid4().hex}"
     folder.mkdir()
     path = folder / name
     path.write_bytes(body)
@@ -280,7 +281,7 @@ def test_handler_logs_type_without_caption(db, vault, ready_account):
 
 
 def test_remove_upload_keeps_foreign_directory():
-    folder = Path("/tmp") / f"ordinary-{uuid.uuid4().hex}"
+    folder = Path(tempfile.gettempdir()) / f"ordinary-{uuid.uuid4().hex}"
     folder.mkdir()
     path = folder / "file.txt"
     path.write_text("x")

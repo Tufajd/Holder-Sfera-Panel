@@ -7,7 +7,7 @@
 
 Подготовка в Termux (ARM64):
     pkg install python clang patchelf ccache binutils
-    pip install -r requirements.txt nuitka ordered-set zstandard
+    pip install -r requirements-build.txt
 
 Сборка:   python tools/build_nuitka.py          (команду покажет и запустит)
 Только команда:   python tools/build_nuitka.py --print
@@ -43,7 +43,7 @@ def prerequisites() -> list[str]:
     try:
         import nuitka  # noqa: F401  # type: ignore[reportMissingImports]
     except ImportError:
-        problems.append("не установлен nuitka: pip install nuitka ordered-set zstandard")
+        problems.append("не установлен nuitka: pip install -r requirements-build.txt")
     if not (shutil.which("gcc") or shutil.which("clang") or shutil.which("cl")):
         problems.append("нет компилятора C (gcc, clang или MSVC)")
     if sys.platform.startswith("linux") and not shutil.which("patchelf"):

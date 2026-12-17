@@ -139,6 +139,10 @@ class AlertsService:
         self._devices = registry
         self._started_at = float(started_at or time.time())
 
+    def autobackup_target(self) -> tuple[str, str]:
+        """Токен бота и привязанный чат для фоновой автовыгрузки архива."""
+        return self._token, self._admin_id
+
     def status(self) -> dict[str, Any]:
         """Публичное состояние для страницы настроек."""
         left = max(0, int(self._bind_until - time.time())) if self._bind_code else 0

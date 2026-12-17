@@ -28,6 +28,15 @@ from core.db import SALT_KEY, SCRYPT_N_KEY, SCRYPT_P_KEY, SCRYPT_R_KEY, VERIFIER
 ENV_NAME = "HOLDER_PASSWORD"
 
 
+def _utf8() -> None:
+    """Русский вывод в UTF-8 независимо от кодовой страницы консоли Windows."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def _file_value(path: Path) -> str | None:
     """Значение HOLDER_PASSWORD из `.env` как оно записано в файле."""
     if not path.exists():
@@ -61,6 +70,7 @@ def _settings(db_path: Path) -> dict[str, str]:
 
 
 def main() -> int:
+    _utf8()
     env_file = BASE_DIR / ".env"
     had_env_var = ENV_NAME in os.environ
     env_raw = os.environ.get(ENV_NAME) if had_env_var else _file_value(env_file)

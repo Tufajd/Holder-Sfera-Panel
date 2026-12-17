@@ -101,15 +101,19 @@ def mask_token(token: str) -> str:
 
 
 class LoginLimiter:
-    """Счётчик неудачных попыток входа по адресу клиента.
+    """Счётчик неудачных попыток входа по адресу клиента и общий по процессу.
 
     На телефоне все запросы идут с 127.0.0.1, поэтому лимит фактически
-    защищает от перебора токена одним и тем же процессом.
+    защищает от перебора токена одним и тем же процессом. Общий счётчик не
+    даёт обойти лимит, подставляя разные X-Forwarded-For через доверенный прокси.
     """
+
+    GLOBAL_KEY = "*"
 
     def __init__(self, *, window: int = 300, max_fails: int = 10) -> None:
         self._window = window
         self._max_fails = max_fails
+        self._global_max = max_fails * 3
         self._fails: dict[str, list[float]] = {}
 
     def _recent(self, key: str) -> list[float]:
@@ -123,11 +127,16 @@ class LoginLimiter:
 
     def blocked(self, key: str) -> bool:
         """Пора ли отказывать без проверки токена."""
-        return len(self._recent(key)) >= self._max_fails
+        return (
+            len(self._recent(key)) >= self._max_fails
+            or len(self._recent(self.GLOBAL_KEY)) >= self._global_max
+        )
 
     def fail(self, key: str) -> None:
-        """Записать неудачную попытку."""
-        self._fails.setdefault(key, []).append(time.time())
+        """Записать неудачную попытку в личный и общий счётчики."""
+        now = time.time()
+        self._fails.setdefault(key, []).append(now)
+        self._fails.setdefault(self.GLOBAL_KEY, []).append(now)
 
     def reset(self, key: str) -> None:
         """Сбросить счётчик после успешного входа."""

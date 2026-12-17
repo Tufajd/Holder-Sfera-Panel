@@ -91,21 +91,27 @@ class Settings:
     scrypt_r: int = 8
     scrypt_p: int = 1
     token_generated: bool = False
-    version: str = "0.1"
+    version: str = "1.0.0-beta.14"
     sync_minutes: int = DEFAULT_SYNC_MINUTES
     sync_jitter: int = DEFAULT_SYNC_JITTER
     upload_mb: int = DEFAULT_UPLOAD_MB
     allowed_hosts: tuple[str, ...] = ()
     cookie_secure: str = "auto"
     root: Path = Path(".")
+    sessions_root: Path | None = None
+    imports_root: Path | None = None
+    tmp_root: Path | None = None
+    backups_root: Path | None = None
     access_mode: str = "local"
     auth_enabled: bool = True
     trusted_proxies: tuple[str, ...] = ("127.0.0.1", "::1")
     token_mode: str = "launch"
     token_ignored: bool = False
+    local_secret: str = ""
     backup_keep: int = 7
     backup_hours: int = 12
     log_keep_days: int = 7
+    local_only: bool = False
     import_max_mb: int = 10
     import_timeout: int = 30
     import_connect_timeout: int = 15
@@ -131,23 +137,23 @@ class Settings:
 
     @property
     def sessions_dir(self) -> Path:
-        return self.root / "sessions"
+        return self.sessions_root or self.root / "sessions"
 
     @property
     def exports_dir(self) -> Path:
-        return self.root / "exports"
+        return self.root / "Files"
 
     @property
     def imports_dir(self) -> Path:
-        return self.root / "imports"
+        return self.imports_root or self.root / "imports"
 
     @property
     def tmp_dir(self) -> Path:
-        return self.root / "tmp"
+        return self.tmp_root or self.root / "tmp"
 
     @property
     def backups_dir(self) -> Path:
-        return self.root / "backups"
+        return self.backups_root or self.root / "backups"
 
     def is_trusted_proxy(self, ip: str) -> bool:
         """Входит ли адрес источника в TRUSTED_PROXIES (точный адрес или сеть)."""
@@ -482,8 +488,14 @@ def settings_from_env(
         allowed_hosts=allowed_hosts,
         cookie_secure=_parse_flag(source, "HOLDER_COOKIE_SECURE", "auto"),
         root=root,
+        sessions_root=_optional_dir(source, "HOLDER_SESSIONS_DIR"),
+        imports_root=_optional_dir(source, "HOLDER_IMPORTS_DIR"),
+        tmp_root=_optional_dir(source, "HOLDER_TMP_DIR"),
+        backups_root=_optional_dir(source, "HOLDER_BACKUPS_DIR"),
         access_mode=mode,
         auth_enabled=auth_enabled,
+        local_only=_parse_bool(source, "HOLDER_LOCAL_ONLY", False),
+        local_secret=str(_read(source, "HOLDER_LOCAL_SECRET", "") or "").strip(),
         trusted_proxies=_parse_proxies(source),
         token_mode=token_mode,
         token_ignored=token_ignored,
@@ -515,10 +527,21 @@ def _parse_bool(environ: Mapping[str, str], key: str, default: bool) -> bool:
 
 
 def _parse_proxies(environ: Mapping[str, str]) -> tuple[str, ...]:
-    """TRUSTED_PROXIES: адреса и сети через запятую; по умолчанию loopback."""
+    """TRUSTED_PROXIES: адреса и сети через запятую.
+
+    Явное значение (включая пустое) используется как есть. Без него loopback
+    доверяется только при настроенном туннеле или списке имён: агент туннеля
+    слушает 127.0.0.1 и передаёт заголовки клиента. В обычном локальном режиме
+    заголовки прокси от loopback игнорируются, чтобы локальный процесс не мог
+    подменить X-Forwarded-For и ключ лимитера входа.
+    """
     raw = _read(environ, "TRUSTED_PROXIES")
     if raw is None:
-        return ("127.0.0.1", "::1")
+        if "TRUSTED_PROXIES" in environ:
+            return ()
+        tunnels = str(_read(environ, "HOLDER_TUNNELS", "") or "").strip()
+        hosts = str(_read(environ, "HOLDER_ALLOWED_HOSTS", "") or "").strip()
+        return ("127.0.0.1", "::1") if (tunnels or hosts) else ()
     result = []
     for item in (part.strip() for part in raw.split(",")):
         if not item:
@@ -531,11 +554,26 @@ def _parse_proxies(environ: Mapping[str, str]) -> tuple[str, ...]:
     return tuple(result)
 
 
+def _optional_dir(source: Mapping[str, str] | None, key: str) -> Path | None:
+    """Необязательный путь из окружения; пустое значение — брать по умолчанию."""
+    raw = _read(source, key)
+    if raw is None or not str(raw).strip():
+        return None
+    return Path(str(raw).strip()).expanduser()
+
+
 def ensure_layout(settings: Settings) -> None:
-    """Создать каталоги из ТЗ: database, sessions, exports, imports, logs, tmp, backups."""
+    """Создать каталоги: Database (база, сессии, бэкапы) и Files (экспорты по типам)."""
+    files = settings.exports_dir
     folders = (
-        settings.db_path.parent, settings.sessions_dir, settings.exports_dir,
+        settings.db_path.parent, settings.sessions_dir, files,
         settings.imports_dir, settings.log_dir, settings.tmp_dir, settings.backups_dir,
+        files / "Panel",
+        files / "Accounts" / "tdata",
+        files / "Accounts" / "telethon",
+        files / "Accounts" / "convertor",
+        files / "Logs",
+        files / "Diagnostics",
     )
     for folder in folders:
         try:

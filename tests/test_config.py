@@ -24,6 +24,35 @@ def test_defaults(tmp_path):
     assert settings.token
     assert settings.net.mode == MODE_DIRECT
     assert settings.api_configured is False
+    assert settings.local_secret == ""
+
+
+def test_local_secret_from_env(tmp_path):
+    secret = "s" + "x" * 31
+    settings = build({"HOLDER_LOCAL_SECRET": f" {secret} "}, tmp_path)
+    assert settings.local_secret == secret
+
+
+def test_trusted_proxies_default_only_with_tunnel_or_explicit(tmp_path):
+    assert build(None, tmp_path).trusted_proxies == ()
+    assert build({"HOLDER_TUNNELS": "cloudflare"}, tmp_path).trusted_proxies == ("127.0.0.1", "::1")
+    assert build({"HOLDER_ALLOWED_HOSTS": "panel.example.com"}, tmp_path).trusted_proxies == ("127.0.0.1", "::1")
+    assert build({"HOLDER_TUNNELS": "cloudflare", "TRUSTED_PROXIES": ""}, tmp_path).trusted_proxies == ()
+    assert build({"TRUSTED_PROXIES": "10.0.0.1, 10.0.0.0/8"}, tmp_path).trusted_proxies == ("10.0.0.1", "10.0.0.0/8")
+
+
+def test_announce_masks_token_outside_tty(tmp_path, monkeypatch, capsys):
+    import main as holder_main
+
+    settings = build(None, tmp_path)
+    monkeypatch.setattr(holder_main, "_interactive_console", lambda: False)
+    holder_main._announce(settings)
+    out = capsys.readouterr().out
+    assert "Токен входа" in out
+    assert settings.token not in out
+    monkeypatch.setattr(holder_main, "_interactive_console", lambda: True)
+    holder_main._announce(settings)
+    assert settings.token in capsys.readouterr().out
 
 
 def test_token_is_new_on_every_launch_and_env_token_is_ignored(tmp_path):

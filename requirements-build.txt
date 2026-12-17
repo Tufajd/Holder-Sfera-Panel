@@ -1,0 +1,6 @@
+# Сборка автономного бинарника Nuitka: pip install -r requirements-build.txt
+# Всё из requirements.txt входит сюда же (-r).
+-r requirements.txt
+nuitka>=2.7,<3
+ordered-set>=4.1
+zstandard>=0.23

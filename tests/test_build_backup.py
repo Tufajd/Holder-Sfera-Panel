@@ -36,10 +36,10 @@ def test_monolith_contains_code_but_no_data_and_runs(tmp_path):
     forbidden = [n for n in names if n.endswith((".db", ".env", ".bak", ".pyc")) or n.startswith(("tests/", "logs/"))
                  or "/__pycache__/" in n]
     assert forbidden == []
-    shown = subprocess.run([sys.executable, str(out), "--version"], capture_output=True, text=True, timeout=60)
+    shown = subprocess.run([sys.executable, str(out), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     assert shown.returncode == 0 and "монолит" in shown.stdout
     env = {**os.environ, "HOLDER_BASE_DIR": str(tmp_path)}
-    checked = subprocess.run([sys.executable, str(out), "--check"], capture_output=True, text=True, env=env, timeout=60)
+    checked = subprocess.run([sys.executable, str(out), "--check"], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=60)
     assert checked.returncode in (0, 1) and "Зависимости" in checked.stdout
     assert (tmp_path / ".app").is_dir() and not (tmp_path / "database" / "holder.db").exists()
 
@@ -90,16 +90,32 @@ def test_layout_follows_holder_root_and_exports_land_there(tmp_path, vault):
     db = Database(settings.db_path)
     db.migrate()
     from core import portability
-    assert portability.exports_dir(db) == tmp_path / "app" / "exports"
+    assert portability.exports_dir(db) == tmp_path / "app" / "Files"
     assert portability.imports_dir(db) == tmp_path / "app" / "imports"
     result = portability.export_panel(db, vault, tmp_path / "app" / "avatars")
-    assert result.path.parent == settings.exports_dir
+    assert result.path.parent == settings.exports_dir / "Panel"
     with zipfile.ZipFile(__import__("io").BytesIO(portability.decrypt_archive(vault, result.path.read_bytes()))) as z:
         assert "manifest.json" in z.namelist()
+
+
+def test_legacy_flat_holder_moves_to_panel_dir(tmp_path):
+    from core import portability
+    settings = build({"HOLDER_ROOT": str(tmp_path / "app")}, tmp_path)
+    ensure_layout(settings)
+    db = Database(settings.db_path)
+    db.migrate()
+    legacy = tmp_path / "app" / "exports"
+    legacy.mkdir(parents=True, exist_ok=True)
+    (legacy / "holder-old.holder").write_bytes(b"x")
+    assert [i["name"] for i in portability.list_exports(db)] == ["holder-old.holder"]
+    moved = settings.exports_dir / "Panel" / "holder-old.holder"
+    assert moved.is_file() and not (legacy / "holder-old.holder").exists()
+    assert portability.panel_export_path(db, "holder-old.holder") == moved
+    assert portability.panel_export_path(db, "../holder-old.holder") is None
 
 
 def test_folder_chips_do_not_use_nav_so_menu_styles_cannot_hide_them():
     template = (ROOT / "web/templates/accounts.html").read_text(encoding="utf-8")
     assert '<nav class="chips"' not in template and 'class="chips"' in template
     css = (ROOT / "web/static/style.css").read_text(encoding="utf-8")
-    assert ".js nav a.on{" not in css and ".js #nav a.on{" in css
+    assert ".js nav a.on{" not in css and ".js #nav > a.on{" in css

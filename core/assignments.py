@@ -99,7 +99,7 @@ def folders_of(conn: sqlite3.Connection, account_id: int) -> list[sqlite3.Row]:
 def folders_by_account(conn: sqlite3.Connection) -> dict[int, list[sqlite3.Row]]:
     """Папки всех живых аккаунтов одним запросом: id → список папок."""
     rows = conn.execute(
-        """SELECT af.account_id, f.id, f.name
+        """SELECT af.account_id, f.id, f.name, f.emoji
              FROM account_folders af
              JOIN folders f ON f.id = af.folder_id
              JOIN accounts a ON a.id = af.account_id AND a.deleted_at IS NULL

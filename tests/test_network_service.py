@@ -125,12 +125,21 @@ def test_tun0_present_uses_interfaces(monkeypatch):
 
 
 def test_tun0_check_recommends_vpn(monkeypatch):
+    from types import SimpleNamespace
+
     from core import preflight
 
     async def fake_resolve(timeout):
         return Check("DNS api.telegram.org", True, "ok")
 
     monkeypatch.setattr(preflight, "tun0_present", lambda: False)
+    monkeypatch.setattr(
+        preflight.netdiag, "snapshot",
+        lambda: SimpleNamespace(
+            tun0=preflight.netdiag.TUN_ABSENT, interfaces=(), sources=(),
+            default_iface=None, route_ip=None, route_iface=None,
+        ),
+    )
     monkeypatch.setattr(
         preflight, "_tcp",
         lambda host, port, timeout: Check(f"TCP {host}:{port}", True, "ok"),

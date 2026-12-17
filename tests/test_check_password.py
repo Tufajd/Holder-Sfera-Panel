@@ -27,7 +27,7 @@ def _run(folder: Path, *, env_var: str | None = None, env_file: str | None = Non
         env["HOLDER_PASSWORD"] = env_var
     if env_file is not None:
         (folder / ".env").write_text(f"HOLDER_PASSWORD={env_file}\n", encoding="utf-8")
-    return subprocess.run([sys.executable, str(TOOL)], capture_output=True, text=True, env=env, timeout=60)
+    return subprocess.run([sys.executable, str(TOOL)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=60)
 
 
 def test_correct_env_var_passes_and_nothing_changes(tmp_path):
@@ -88,6 +88,6 @@ def test_db_path_from_env_file_is_used_like_the_panel(tmp_path):
     )
     env = {k: v for k, v in os.environ.items() if k not in ("HOLDER_PASSWORD", "HOLDER_DB")}
     env["HOLDER_BASE_DIR"] = str(tmp_path)
-    result = subprocess.run([sys.executable, str(TOOL)], capture_output=True, text=True, env=env, timeout=60)
+    result = subprocess.run([sys.executable, str(TOOL)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=60)
     assert str(elsewhere / "holder.db") in result.stdout
     assert result.returncode == 0, result.stdout

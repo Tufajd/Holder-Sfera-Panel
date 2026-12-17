@@ -180,6 +180,32 @@ def test_tdata_export_service_writes_readable_archive(db, vault, tmp_path):
     assert sessions[0].user_id == 104
 
 
+def test_tdata_export_on_android_uses_builtin_writer(db, vault, tmp_path, monkeypatch):
+    """На Android без Core Hub (HubBridge отсутствует) TData собирает встроенный Python-писатель."""
+    from core import hub
+
+    account_id = _ready_account(db, vault, "+79990000109", 109)
+    settings = make_settings(tmp_path, root=tmp_path)
+    exporter = ExportService(db, vault, settings)
+
+    async def no_hub(*args, **kwargs):
+        raise AssertionError("hub.write_tdata_async не должен вызываться на Android")
+
+    monkeypatch.setattr(hub, "is_android", lambda: True)
+    monkeypatch.setattr(hub, "available", lambda: False)
+    monkeypatch.setattr(hub, "write_tdata_async", no_hub)
+
+    async def scenario():
+        job_id = await exporter.start_tdata([account_id], engine="native")
+        return await exporter.wait(job_id)
+
+    data = run(scenario())
+    assert data["status"] == "completed", data.get("error")
+    path, _ = exporter.download(data["job_id"])
+    sessions = read_tdata_sessions(path, tmp_path / "check", "")
+    assert len(sessions) == 1 and sessions[0].user_id == 109
+
+
 def test_tdata_uses_real_tdf_version_and_service_files(tmp_path):
     accounts = [TdataAccount(8623254961, 2, os.urandom(256))]
     blob = write_archive(accounts)

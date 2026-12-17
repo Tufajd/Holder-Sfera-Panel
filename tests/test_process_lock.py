@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from core.process_lock import AlreadyRunningError, ProcessLock
@@ -30,6 +32,7 @@ def test_process_lock_is_scoped_to_database_path(tmp_path):
     second.release()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="HOME-семантика Termux/POSIX, на Windows лок хранится в LOCALAPPDATA")
 def test_process_lock_is_stored_outside_android_shared_database_directory(tmp_path, monkeypatch):
     private_home = tmp_path / "termux-home"
     private_home.mkdir()

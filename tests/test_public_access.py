@@ -35,7 +35,7 @@ def _external(**extra):
 def test_defaults_are_local_and_closed(tmp_path):
     s = build({}, tmp_path)
     assert s.access_mode == "local" and s.auth_enabled and not s.public_mode
-    assert s.trusted_proxies == ("127.0.0.1", "::1") and s.root == tmp_path
+    assert s.trusted_proxies == () and s.root == tmp_path
     assert s.db_path == tmp_path / "database" / "holder.db"
     assert s.log_dir == tmp_path / "logs" and s.backups_dir == tmp_path / "backups"
 
@@ -43,9 +43,40 @@ def test_defaults_are_local_and_closed(tmp_path):
 def test_holder_root_sets_whole_layout_and_ensure_layout_creates_it(tmp_path):
     s = build({"HOLDER_ROOT": str(tmp_path / "data")}, tmp_path)
     ensure_layout(s)
-    for name in ("database", "sessions", "exports", "imports", "logs", "tmp", "backups"):
-        assert (tmp_path / "data" / name).is_dir(), name
-    assert s.db_path == tmp_path / "data" / "database" / "holder.db"
+    root = tmp_path / "data"
+    for name in ("database", "sessions", "Files", "imports", "logs", "tmp", "backups"):
+        assert (root / name).is_dir(), name
+    for rel in ("Panel", "Accounts/tdata", "Accounts/telethon", "Logs", "Diagnostics"):
+        assert (root / "Files" / rel).is_dir(), rel
+    assert s.db_path == root / "database" / "holder.db"
+
+
+def test_android_layout_overrides_keep_db_and_runtime_apart(tmp_path):
+    root = tmp_path / "Sfera Panel"
+    from core.db import Database
+    s = build({
+        "HOLDER_ROOT": str(root),
+        "HOLDER_DB": str(root / "Database" / "holder.db"),
+        "HOLDER_SESSIONS_DIR": str(root / "Database" / "sessions"),
+        "HOLDER_BACKUPS_DIR": str(root / "Database" / "backups"),
+        "HOLDER_TMP_DIR": str(root / ".runtime" / "tmp"),
+        "HOLDER_IMPORTS_DIR": str(root / ".runtime" / "imports"),
+        "HOLDER_LOG_DIR": str(root / ".runtime" / "logs"),
+    }, tmp_path)
+    ensure_layout(s)
+    assert s.db_path == root / "Database" / "holder.db"
+    assert s.sessions_dir == root / "Database" / "sessions"
+    assert s.backups_dir == root / "Database" / "backups"
+    assert s.tmp_dir == root / ".runtime" / "tmp"
+    assert s.imports_dir == root / ".runtime" / "imports"
+    assert s.log_dir == root / ".runtime" / "logs"
+    assert s.exports_dir == root / "Files"
+    db = Database(s.db_path)
+    from core import portability
+    assert portability.exports_dir(db) == root / "Files"
+    assert portability.export_kind_dir(db, "panel") == root / "Files" / "Panel"
+    assert portability.export_kind_dir(db, "tdata") == root / "Files" / "Accounts" / "tdata"
+    assert portability.export_kind_dir(db, "telethon") == root / "Files" / "Accounts" / "telethon"
 
 
 def test_spec_names_work_as_aliases(tmp_path):

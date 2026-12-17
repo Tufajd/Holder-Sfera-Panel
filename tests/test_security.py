@@ -53,3 +53,12 @@ def test_session_rejects_bad_shape_and_nonce():
     assert not security.verify_session(f"{NOW}.one.two.three", TOKEN, now=NOW)
     assert not security.verify_session(f"{NOW}.bad nonce.{_legacy(NOW).split('.')[1]}", TOKEN, now=NOW)
     assert not security.verify_session(f"not-a-time.nonce.{_legacy(NOW).split('.')[1]}", TOKEN, now=NOW)
+
+
+def test_login_limiter_global_cap_blocks_key_rotation():
+    limiter = security.LoginLimiter(window=300, max_fails=10)
+    for i in range(30):
+        assert not limiter.blocked(f"10.0.0.{i}")
+        limiter.fail(f"10.0.0.{i}")
+    assert limiter.blocked("10.0.0.99")
+    assert limiter.blocked(security.LoginLimiter.GLOBAL_KEY)

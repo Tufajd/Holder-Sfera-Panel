@@ -12,6 +12,7 @@ import pytest
 from core import accounts as repo
 from core import account_proxies as proxy_repo
 from core import assignments as assignment_repo
+from core import device_profiles as profile_repo
 from core import folders as folder_repo
 from core import integrity
 from core import portability as pt
@@ -153,7 +154,7 @@ def test_failed_export_leaves_no_files(tmp_path, vault, monkeypatch):
     monkeypatch.setattr(pt, "encrypt_archive", lambda *_: (_ for _ in ()).throw(RuntimeError("boom")))
     with pytest.raises(ArchiveError):
         pt.export_panel(db, vault, av)
-    assert list(pt.exports_dir(db).glob("*")) == []
+    assert list(pt.export_kind_dir(db, "panel").glob("*")) == []
     assert db.conn.execute("SELECT COUNT(*) FROM logs WHERE event='panel_export_failed'").fetchone()[0] == 1
 
 
@@ -212,6 +213,58 @@ def test_policy_copies_adds_new_record_with_marked_phone(tmp_path, vault):
     assert repo.get_account(dst.conn, mine)["username"] == "mine"
     again = pt.import_panel(dst, vault, dst_av, blob, "copies")  # повторная копия получает следующий номер
     assert any(r["phone"] == "+79990000020#copy2" for r in repo.list_accounts(dst.conn)) and again.copied == 1
+
+
+def _profile(db, fingerprint: str, name: str = "Phone") -> int:
+    with db.transaction() as tx:
+        cur = tx.execute(
+            """INSERT INTO device_profiles(
+                   name, platform, device_model, system_version, app_version,
+                   lang_code, system_lang_code, source, state, fingerprint,
+                   created_at, updated_at
+               ) VALUES (?, 'android', 'Pixel 7', 'Android 13', '10.15.0',
+                         'ru', 'ru-RU', 'manual', 'free', ?, 1, 1)""",
+            (name, fingerprint),
+        )
+        return int(cur.lastrowid)
+
+
+def test_copies_with_device_profiles_does_not_hit_unique_index(tmp_path, vault):
+    src, src_av = _other_panel(tmp_path, vault, "src")
+    src.migrate()
+    shared = _profile(src, "fp-shared")
+    fresh = _profile(src, "fp-fresh", "Свежий")
+    conflict_acc = _account(src, vault, "+79990000021", 3001, "from_archive")
+    new_acc = _account(src, vault, "+79990000022", 3002, "brand_new")
+    profile_repo.assign(src, shared, conflict_acc)
+    profile_repo.assign(src, fresh, new_acc)
+    blob = _export(src, vault, src_av)
+
+    dst, dst_av = _other_panel(tmp_path, vault, "dst")
+    dst.migrate()
+    mine = _account(dst, vault, "+79990000021", 4001, "mine")
+    mine_profile = _profile(dst, "fp-shared", "Мой")
+    profile_repo.assign(dst, mine_profile, mine)
+
+    done = pt.import_panel(dst, vault, dst_av, blob, "copies")
+    assert (done.added_accounts, done.copied) == (2, 1)
+
+    rows = {r["phone"]: r for r in repo.list_accounts(dst.conn)}
+    assert repo.get_account(dst.conn, mine)["device_profile_id"] == mine_profile
+    copy = rows["+79990000021#copy1"]
+    assert copy["device_profile_id"] is None  # профиль уже занят, чужой не перехватываем
+    added = rows["+79990000022"]
+    mapped = _profile_row_src_to_dst(src, dst, fresh)
+    assert added["device_profile_id"] == mapped
+    state = dst.conn.execute("SELECT state FROM device_profiles WHERE id = ?", (mapped,)).fetchone()[0]
+    assert state == "assigned"
+
+
+def _profile_row_src_to_dst(src, dst, src_id: int) -> int:
+    fp = src.conn.execute("SELECT fingerprint FROM device_profiles WHERE id = ?", (src_id,)).fetchone()[0]
+    row = dst.conn.execute("SELECT id FROM device_profiles WHERE fingerprint = ?", (fp,)).fetchone()
+    assert row is not None
+    return int(row[0])
 
 
 def test_unknown_policy_rejected_and_manifest_has_version_and_accounts(tmp_path, vault):

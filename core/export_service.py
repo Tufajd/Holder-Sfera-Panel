@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from core import accounts as repo
-from core import export_jobs, runtime_settings
+from core import export_jobs, portability, runtime_settings
 from core.config import Settings
 from core.crypto import Vault, new_salt
 from core.db import Database, get_setting, set_setting
@@ -251,8 +251,9 @@ class ExportService:
         """Собрать архив из уже подготовленных данных; SQLite здесь не используется."""
         items: list[dict[str, Any]] = []
         sessions: list[dict[str, Any]] = []
-        self._settings.exports_dir.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=self._settings.exports_dir) as work:
+        work_base = self._settings.tmp_dir
+        work_base.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=work_base) as work:
             workdir = Path(work)
             for item in prepared:
                 name = f"{item['telegram_id'] or item['account_id']}.session"
@@ -369,9 +370,7 @@ class ExportService:
                     stage="tdata",
                 ) from exc
             return blob, "hub"
-        if await asyncio.to_thread(hub.is_android):
-            raise ExportError("EXPORT_HUB_UNAVAILABLE", "Ядро Core Hub не установлено или не отвечает.",
-                              stage="tdata")
+        # Без Core Hub (в том числе на Android) собираем встроенным Python-писателем.
         try:
             blob = await asyncio.to_thread(
                 write_archive, accounts, passcode=passcode, mode=mode
@@ -389,7 +388,7 @@ class ExportService:
         mode: str, adapter_python: Path | None,
     ) -> bytes:
         """Собрать TData движком OpenTele2 и упаковать каталог в ZIP."""
-        folder = self._settings.exports_dir
+        folder = self._settings.tmp_dir
         folder.mkdir(parents=True, exist_ok=True)
         work_root = folder / f"opentele2-{job_id[:8]}"
         try:
@@ -439,8 +438,8 @@ class ExportService:
             rows = self._rows(account_ids)
             if not rows:
                 raise ExportError("EXPORT_SOURCE_INVALID", "Нет доступных аккаунтов.", stage="source")
-            self._settings.exports_dir.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(dir=self._settings.exports_dir, prefix="tgconvertor-") as work:
+            self._settings.tmp_dir.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=self._settings.tmp_dir, prefix="tgconvertor-") as work:
                 workdir = Path(work)
                 files: list[Path] = []
                 items: list[dict[str, Any]] = []
@@ -575,7 +574,7 @@ class ExportService:
         self, job_id: str, blob: bytes, kind: str, total: int, actor: str, started: float,
         mode: str = "single_common", validation: str = "legacy",
     ) -> None:
-        folder = self._settings.exports_dir
+        folder = portability.export_kind_dir(self._db, kind)
         folder.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(timezone.utc).strftime(STAMP)
         safe_kind = kind.replace(":", "-")

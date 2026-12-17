@@ -108,7 +108,7 @@ class Database:
     def __enter__(self) -> "Database":
         return self
 
-    def __exit__(self, *exc_info) -> None:
+    def __exit__(self, *_exc) -> None:
         self.close()
 
     # транзакции

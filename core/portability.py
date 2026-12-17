@@ -18,6 +18,7 @@ import os
 import shutil
 import sqlite3
 import tempfile
+import time
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -118,14 +119,33 @@ def decrypt_archive(vault: Vault, blob: bytes) -> bytes:
 
 
 def data_root(db: Database) -> Path:
-    """Корень приложения: для `<root>/database/holder.db` это `<root>`, иначе каталог базы."""
+    """Корень приложения: для `<root>/Database/holder.db` это `<root>`, иначе каталог базы."""
     parent = db.path.parent
-    return parent.parent if parent.name == "database" else parent
+    return parent.parent if parent.name.lower() == "database" else parent
 
 
 def exports_dir(db: Database) -> Path:
-    """`<root>/exports`: готовые архивы."""
-    return data_root(db) / "exports"
+    """`<root>/Files`: готовые архивы, разложенные по типам экспорта."""
+    return data_root(db) / "Files"
+
+
+EXPORT_SUBDIRS: dict[str, tuple[str, ...]] = {
+    "panel": ("Panel",),
+    "tdata": ("Accounts", "tdata"),
+    "telethon": ("Accounts", "telethon"),
+    "convertor": ("Accounts", "convertor"),
+    "logs": ("Logs",),
+    "diagnostics": ("Diagnostics",),
+}
+
+
+def export_kind_dir(db: Database, kind: str) -> Path:
+    """Каталог экспорта по типу: `Files/Panel`, `Files/Accounts/tdata` и так далее."""
+    key = kind.split(":", 1)[0]
+    if key.startswith("tgconvertor"):
+        key = "convertor"
+    parts = EXPORT_SUBDIRS.get(key, ("Other",))
+    return exports_dir(db).joinpath(*parts)
 
 
 def imports_dir(db: Database) -> Path:
@@ -133,9 +153,24 @@ def imports_dir(db: Database) -> Path:
     return data_root(db) / "imports"
 
 
+def _migrate_flat_exports(db: Database) -> None:
+    """Старые `.holder` из корня `exports/` перенести в `Files/Panel/`."""
+    legacy = data_root(db) / "exports"
+    if not legacy.is_dir():
+        return
+    target = export_kind_dir(db, "panel")
+    for path in legacy.glob("*.holder"):
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            path.replace(target / path.name)
+        except OSError:
+            continue
+
+
 def list_exports(db: Database) -> list[dict[str, Any]]:
-    """Готовые архивы: имя, размер, время изменения; новые сверху."""
-    folder = exports_dir(db)
+    """Готовые архивы панели (`.holder`): имя, размер, время изменения; новые сверху."""
+    _migrate_flat_exports(db)
+    folder = export_kind_dir(db, "panel")
     if not folder.is_dir():
         return []
     items = []
@@ -144,6 +179,24 @@ def list_exports(db: Database) -> list[dict[str, Any]]:
         items.append({"name": path.name, "size": stat.st_size,
                       "at": datetime.fromtimestamp(stat.st_mtime, timezone.utc)})
     return sorted(items, key=lambda i: i["name"], reverse=True)
+
+
+def saved_path_header(path: Path) -> dict[str, str]:
+    """Заголовок `X-Holder-Saved-Path` — только для ASCII-путей (иначе HTTP-заголовок не кодируется)."""
+    text = str(path)
+    try:
+        text.encode("ascii")
+    except UnicodeEncodeError:
+        return {}
+    return {"X-Holder-Saved-Path": text}
+
+
+def panel_export_path(db: Database, name: str) -> Path | None:
+    """Найти `.holder` по имени в `Files/Panel/` (только простое имя файла)."""
+    if not name or "/" in name or "\\" in name or name in {".", ".."}:
+        return None
+    path = export_kind_dir(db, "panel") / name
+    return path if path.is_file() else None
 
 
 def _snapshot(db: Database, target: Path) -> None:
@@ -161,14 +214,15 @@ def _count(conn: sqlite3.Connection, sql: str) -> int:
 
 
 def export_panel(db: Database, vault: Vault, avatar_dir: Path) -> ExportResult:
-    """Собрать зашифрованный архив панели в `exports/`.
+    """Собрать зашифрованный архив панели в `Files/Panel/`.
 
     Неудавшийся экспорт не оставляет ни `.tmp`, ни битого `.holder`.
 
     Raises:
         ArchiveError: Экспорт не удался; причина в журнале.
     """
-    folder = exports_dir(db)
+    _migrate_flat_exports(db)
+    folder = export_kind_dir(db, "panel")
     folder.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     final = folder / f"holder-{stamp}.holder"
@@ -363,17 +417,59 @@ def _merge(merged: sqlite3.Connection, src: sqlite3.Connection, vault: Vault,
     данными из архива, `copies` добавляет архивный аккаунт новой записью.
     """
     merged_cols = _columns(merged, "accounts")
+    managed_cols = {"device_profile_id", "device_profile_applied_at"}
     cols = [
         c for c in _columns(src, "accounts")
         if c in merged_cols and c not in ("id", "proxy_mode", "proxy_id")
+        and c not in managed_cols
     ]
-    keep_cols = {"phone", "tg_user_id", "deleted_at", "avatar_path", "created_at", "session_enc"}
+    keep_cols = {
+        "phone", "tg_user_id", "deleted_at", "avatar_path", "created_at", "session_enc",
+        *managed_cols,
+    }
     update_cols = [c for c in cols if c not in keep_cols]
     phones = {r[0] for r in merged.execute("SELECT phone FROM accounts WHERE deleted_at IS NULL")}
+    profile_map, added_profiles = _merge_profile_rows(merged, src)
+    used_profiles = {
+        int(r[0]) for r in merged.execute(
+            "SELECT device_profile_id FROM accounts WHERE device_profile_id IS NOT NULL"
+        )
+    }
+    now = time.time()
     id_map: dict[int, int] = {}
     skipped = overwritten = copied = 0
     copy_avatars: dict[int, int] = {}
     marks = ",".join("?" for _ in cols)
+
+    def attach_profile(row: sqlite3.Row, new_id: int) -> None:
+        """Привязать профиль из архива, только если он свободен в этой панели."""
+        keys = row.keys()
+        if "device_profile_id" not in keys or "device_profile_id" not in merged_cols:
+            return
+        raw = row["device_profile_id"]
+        if raw is None:
+            return
+        mapped = profile_map.get(int(raw))
+        if mapped is None or mapped in used_profiles:
+            return
+        state_row = merged.execute(
+            "SELECT state FROM device_profiles WHERE id = ?", (mapped,)
+        ).fetchone()
+        if state_row is None or state_row["state"] == "disabled":
+            return
+        applied = None
+        if mapped not in added_profiles and "device_profile_applied_at" in keys:
+            applied = row["device_profile_applied_at"]
+        merged.execute(
+            "UPDATE accounts SET device_profile_id = ?, device_profile_applied_at = ? WHERE id = ?",
+            (mapped, applied, new_id),
+        )
+        merged.execute(
+            "UPDATE device_profiles SET state = 'assigned', updated_at = ? WHERE id = ?",
+            (now, mapped),
+        )
+        merged.execute("DELETE FROM device_profile_reservations WHERE profile_id = ?", (mapped,))
+        used_profiles.add(mapped)
 
     def reencrypt(row: sqlite3.Row, new_id: int) -> bytes | None:
         raw = row["session_enc"] if "session_enc" in row.keys() else None
@@ -436,6 +532,7 @@ def _merge(merged: sqlite3.Connection, src: sqlite3.Connection, vault: Vault,
         if plain_present:
             merged.execute("UPDATE accounts SET session_enc = ? WHERE id = ?", (reencrypt(row, new_id), new_id))
         mark_avatar(row, new_id)
+        attach_profile(row, new_id)
         _merge_proxies(
             merged, src, vault, int(row["id"]), new_id,
             row["proxy_mode"] if "proxy_mode" in row.keys() else "panel",
@@ -459,6 +556,39 @@ def _merge(merged: sqlite3.Connection, src: sqlite3.Connection, vault: Vault,
             merged.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (key, row["value"]))
     added = len(id_map) - overwritten
     return (ImportResult(added, skipped, added_folders, len(copy_avatars), overwritten, copied), copy_avatars)
+
+
+def _merge_profile_rows(merged: sqlite3.Connection, src: sqlite3.Connection) -> tuple[dict[int, int], set[int]]:
+    """Перенести профили устройств по fingerprint; вернуть карту id и новые id."""
+    merged_cols = _columns(merged, "device_profiles")
+    src_cols = _columns(src, "device_profiles")
+    if not merged_cols or not src_cols:
+        return {}, set()
+    merged_set = set(merged_cols)
+    fields = [c for c in src_cols if c in merged_set and c not in ("id", "state", "updated_at")]
+    mapping: dict[int, int] = {}
+    added: set[int] = set()
+    known = {
+        str(r["fingerprint"]): int(r["id"])
+        for r in merged.execute("SELECT id, fingerprint FROM device_profiles")
+    }
+    now = time.time()
+    for row in src.execute("SELECT * FROM device_profiles ORDER BY id"):
+        fp = str(row["fingerprint"])
+        if fp in known:
+            mapping[int(row["id"])] = known[fp]
+            continue
+        vals = [row[c] for c in fields]
+        cur = merged.execute(
+            f"INSERT INTO device_profiles({','.join(fields)}, state, updated_at) "
+            f"VALUES ({','.join('?' for _ in fields)}, 'free', ?)",
+            vals + [now],
+        )
+        new_id = int(cur.lastrowid or 0)
+        known[fp] = new_id
+        mapping[int(row["id"])] = new_id
+        added.add(new_id)
+    return mapping, added
 
 
 def _merge_folders(merged: sqlite3.Connection, src: sqlite3.Connection) -> tuple[int, dict[int, int]]:
@@ -590,10 +720,10 @@ def import_panel(db: Database, vault: Vault, avatar_dir: Path, blob: bytes,
         _restore_avatars(avatar_backup)
         _restore(db, backup, swapped)
         raise
-    except Exception:
+    except Exception as exc:
         _restore_avatars(avatar_backup)
         _restore(db, backup, swapped)
-        _log(db, "error", "panel_import_failed")
+        _log(db, "error", "panel_import_failed", error=f"{type(exc).__name__}: {exc}"[:300])
         raise ArchiveError("Импорт не удался, текущая база не изменена; подробности в журнале") from None
 
 

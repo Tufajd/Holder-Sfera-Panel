@@ -294,7 +294,8 @@ def build_core(settings: Settings) -> Core:
         busy=lambda: bool(sync.busy or (core.tdata is not None and core.tdata.busy)),
         quiet=_sync_quiet,
     )
-    core.alerts = AlertsService(db, vault, settings, network)
+    # В локальном приложении Telegram-бот уведомлений выключен: телефон работает сам по себе.
+    core.alerts = None if settings.local_only else AlertsService(db, vault, settings, network)
     core.proxy_health = ProxyHealthService(db, vault, settings)
     return core
 

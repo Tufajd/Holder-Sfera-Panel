@@ -32,6 +32,10 @@ INCLUDE_DIRS = ("core", "web", "database/migrations", "tools")
 INCLUDE_FILES = ("main.py", "requirements.txt", "proxytest.py")
 SKIP_PARTS = {"__pycache__", ".pytest_cache", "tests", ".app"}
 SKIP_SUFFIXES = (".pyc", ".bak", ".db", ".db-wal", ".db-shm", ".env", ".swp")
+# Большие бинарные ассеты (например, шрифт эмодзи на десятки мегабайт) в
+# монолит не встраиваем: base64-полезная нагрузка раздувает holder.py на
+# сотни тысяч строк и запуск/сборка становятся неприемлемо медленными.
+MAX_ASSET_BYTES = 2 * 1024 * 1024
 LINE = 100
 
 LOADER = '''#!/usr/bin/env python3
@@ -168,6 +172,8 @@ def collect() -> list[tuple[str, bytes]]:
         for path in sorted(base.rglob("*")):
             relative = path.relative_to(ROOT)
             if not path.is_file() or SKIP_PARTS & set(relative.parts) or path.name.endswith(SKIP_SUFFIXES):
+                continue
+            if path.stat().st_size > MAX_ASSET_BYTES:
                 continue
             found[relative.as_posix()] = path.read_bytes()
     return sorted(found.items())

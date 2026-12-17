@@ -1461,7 +1461,7 @@ def test_export_and_import_through_settings(client, db):
     exported = client.post("/settings/export", data={"csrf": csrf(client)})
     assert exported.status_code == 200
     assert "Экспорт готов" in exported.text and "Аккаунтов: 1" in exported.text
-    exports = list((db.path.parent / "exports").glob("holder-*.holder"))
+    exports = list((db.path.parent / "Files" / "Panel").glob("holder-*.holder"))
     assert len(exports) == 1 and exports[0].name in client.get("/settings").text
 
     with exports[0].open("rb") as handle:
@@ -1695,6 +1695,27 @@ def test_dashboard_problems_tile_keeps_call_to_action(client):
     assert "критических: 3 · разобрать →" in page
 
 
+def test_wallpaper_proxy_rejects_local_and_non_http(client):
+    login(client)
+
+    assert client.get("/api/theme/wallpaper?url=file:///etc/passwd").status_code == 400
+    assert client.get("/api/theme/wallpaper?url=http://127.0.0.1:8081/").status_code == 400
+    assert client.get("/api/theme/wallpaper?url=http://localhost/").status_code == 400
+    assert client.get("/api/theme/wallpaper").status_code == 400
+
+
+def test_wallpaper_html_resolver_finds_og_and_wallhaven():
+    from web.routes.pages import _wallpaper_from_html
+
+    page = '<meta property="og:image" content="/img/a.jpg">'
+    assert _wallpaper_from_html("https://example.com/wall", page) == "https://example.com/img/a.jpg"
+    wh = '<img id="wallpaper" src="https://w.wallhaven.cc/full/xx/wallhaven-abc.jpg">'
+    assert _wallpaper_from_html("https://wallhaven.cc/w/6l78q6", wh) == (
+        "https://w.wallhaven.cc/full/xx/wallhaven-abc.jpg"
+    )
+    assert _wallpaper_from_html("https://example.com/", "<html>no image</html>") is None
+
+
 def test_logs_page_marks_time_and_localizes_events(client, db):
     from core.events import log_event
 
@@ -1834,15 +1855,33 @@ def test_settings_has_animated_themes_and_custom_editor(client):
 
     page = client.get("/settings").text
 
-    for name in ("aurora", "ember", "ocean", "nebula"):
+    for name in ("aurora", "ember", "ocean", "nebula", "matrix", "sakura", "cyber"):
         assert f'data-theme-set="{name}"' in page
     for marker in ('id="custom-theme"', 'id="ct-bg"', 'id="ct-panel"', 'id="ct-accent"',
                    'id="ct-effect"', 'id="ct-strength"', 'id="ct-speed"', 'id="ct-radius"',
-                   'id="ct-scale"', 'id="ct-image"', 'id="ct-image-file"', 'id="ct-apply"'):
+                   'id="ct-scale"', 'id="ct-image"', 'id="ct-image-fit"', 'id="ct-image-file"', 'id="ct-apply"'):
         assert marker in page
-    for effect in ("aurora", "waves", "stars", "grid", "embers", "rain"):
+    for fit in ("zoom", "scaled", "stretched", "centered", "wallpaper"):
+        assert f'value="{fit}"' in page
+    for effect in ("aurora", "waves", "stars", "grid", "embers", "rain",
+                   "snow", "matrix", "sakura", "fireflies", "meteor", "bubbles"):
         assert f'value="{effect}"' in page
-    assert 'id="bg-fx"' in page  # слои фоновых эффектов на каждой странице
+    for marker in ('id="matte-panel"', 'id="matte-glass"', 'id="matte-blur"'):
+        assert marker in page
+    assert 'id="bg-fx"' in page  # CSS-фолбэк фоновых эффектов
+    assert 'id="bg-canvas"' in page and '/static/bgfx.js' in page  # canvas-движок фона
+    assert '/static/select.js' in page  # свои выпадающие списки
+
+
+def test_ios_emoji_font_is_bundled():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    font = root / "web" / "static" / "fonts" / "AppleColorEmoji.ttf"
+    assert font.is_file() and font.stat().st_size > 1_000_000
+    css = (root / "web" / "static" / "style.css").read_text("utf-8")
+    assert '@font-face{font-family:"Apple Color Emoji"' in css
+    assert '"Apple Color Emoji"' in css.split("--font:", 1)[1].split(";", 1)[0]
 
 
 def test_delete_wipes_profile_and_keeps_only_tombstone(db, vault):

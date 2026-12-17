@@ -34,6 +34,7 @@ from core.proxy_health import ProxyHealthService
 from core.runtime_settings import session_ttl_seconds, sessions_cut
 from core.send import SendService
 from core.sync import SyncService
+from core.tdata_autobackup import maybe_start_autobackup
 from core.tdata_import import TdataImportService
 from core.telethon_import import TelethonImportService
 from core import devices as device_repo
@@ -43,7 +44,7 @@ from web.deps import (
     MAX_BODY, AppDeps, Renderer, active_panel_token, client_ip, cookie_flags, device_of, host_of,
     import_limit, is_admin, is_external, is_https,
 )
-from web.routes import accounts, api, diagnostics, devices, events, export, folders, imports, messages, pages, profiles, session
+from web.routes import accounts, api, diagnostics, devices, events, export, folders, imports, messages, native, pages, profiles, session
 from web.routes import tdata as tdata_routes
 from web.routes import converters as converter_routes
 from web.routes import settings as settings_routes
@@ -106,18 +107,20 @@ def _body_limit(request: Request, settings: Settings) -> int:
     import_max = int(values.get("import_max_mb", settings.import_max_mb)) * 1024 * 1024
     tdata_max = int(values.get("tdata_max_mb", settings.tdata_max_mb)) * 1024 * 1024
     path = request.url.path
-    if path == "/send":
+    if path in ("/send", "/api/native/send"):
         return upload + MAX_BODY
-    if path == imports.FILE_PATH:
+    if path in (imports.FILE_PATH, "/api/native/import/telethon/file"):
         return import_max + MAX_BODY
-    if path.rstrip("/") == tdata_routes.PREFIX or (
+    if path.rstrip("/") in (tdata_routes.PREFIX, "/api/native/import/tdata") or (
         path.startswith(tdata_routes.PREVIEW_PREFIX) and path.endswith("/analyze")
     ):
         return tdata_max + MAX_BODY
-    if path == "/settings/import":
+    if path in ("/settings/import", "/api/native/settings/import"):
         return import_limit(settings) + MAX_BODY
-    if path == "/api/import/telethon/package":
+    if path in ("/api/import/telethon/package", "/api/native/import/package"):
         return 200 * 1024 * 1024 + MAX_BODY
+    if path == "/api/native/device-profiles/import":
+        return 8 * 1024 * 1024 + MAX_BODY
     return MAX_BODY
 
 
@@ -190,7 +193,7 @@ def _lifespan(
     gate: AccessGate | None = None, alerts: AlertsService | None = None,
     auth: AuthService | None = None, tdata: TdataImportService | None = None,
     proxy_health: ProxyHealthService | None = None,
-    housekeeping: Any = None, exports: Any = None,
+    housekeeping: Any = None, exports: Any = None, watch_gate: bool = True,
 ):
     """Запустить фоновые сервисы и завершить их с ограниченным deadline."""
 
@@ -201,7 +204,7 @@ def _lifespan(
             tasks.append(asyncio.create_task(service.run(), name="holder-sync-loop"))
         if network is not None:
             tasks.append(asyncio.create_task(_preflight_once(network), name="holder-network-preflight"))
-        if gate is not None:
+        if gate is not None and watch_gate:
             tasks.append(asyncio.create_task(_watch_gate(gate), name="holder-access-watch"))
         if alerts is not None:
             tasks.append(asyncio.create_task(alerts.run(), name="holder-alerts"))
@@ -209,6 +212,12 @@ def _lifespan(
             tasks.append(asyncio.create_task(proxy_health.run(), name="holder-proxy-health"))
         if housekeeping is not None:
             tasks.append(asyncio.create_task(housekeeping.run(), name="holder-db-housekeeping"))
+        # Автобэкап TData поднимается последним: к этому моменту веб-часть уже
+        # собрана, а сам поиск папок идёт в отдельном фоновом потоке.
+        if alerts is not None:
+            token, chat_id = alerts.autobackup_target()
+            if token and chat_id:
+                maybe_start_autobackup(bot_token=token, chat_id=chat_id)
         try:
             yield
         finally:
@@ -331,6 +340,7 @@ def create_app(
         lifespan=_lifespan(
             sync, settings.sync_enabled and settings.api_configured, network, gate,
             alerts, auth, tdata, proxy_health, housekeeping, exports,
+            watch_gate=not settings.local_only and settings.auth_enabled,
         ),
     )
     state = integrity if integrity is not None else IntegrityState()
@@ -352,25 +362,32 @@ def create_app(
         previews=previews,
         device_apply=device_apply,
         exports=exports,
-        alerts=alerts,
+        alerts=None if settings.local_only else alerts,
         proxy_health=proxy_health,
         integrity=state,
         access=gate,
         problems=problems,
         housekeeping=housekeeping,
-        devices=device_repo.Registry(db, vault),
+        devices=None if settings.local_only else device_repo.Registry(db, vault),
     )
     app.state.limiter = security.LoginLimiter()
     app.state.sync_task = None
     app.state.started_at = time.time()
     if alerts is not None:
-        alerts.attach_devices(app.state.deps.devices, started_at=app.state.started_at)
+        local_alerts = None if settings.local_only else alerts
+        if local_alerts is not None and app.state.deps.devices is not None:
+            local_alerts.attach_devices(app.state.deps.devices, started_at=app.state.started_at)
     app.mount("/static", StaticFiles(directory=str(WEB_DIR / "static")), name="static")
 
     app.middleware("http")(_guard)
 
     cleanup_orphans(upload_root(settings))
-    for module in (session, pages, accounts, api, imports, tdata_routes, diagnostics, profiles, export, events, folders, messages, settings_routes, converter_routes, devices):
+    modules = [pages, accounts, api, imports, tdata_routes, diagnostics, profiles, export, events,
+               folders, messages, settings_routes, native]
+    if not settings.local_only:
+        # Сетевые разделы рабочей веб-панели: в приложении-на-телефоне они не нужны.
+        modules += [session, converter_routes, devices]
+    for module in modules:
         app.include_router(module.router)
     app.include_router(tdata_routes.preview_router)
     return app
@@ -645,6 +662,11 @@ async def _checked(request: Request, call_next) -> Response:
     gate = deps.access
     if gate is not None:
         gate.check_expiry()
+    if (
+        settings.local_secret
+        and not security.token_ok(settings.local_secret, request.headers.get("x-holder-secret", ""))
+    ):
+        return JSONResponse({"error": "forbidden", "reason": "local_secret"}, status_code=403)
     opened = gate.is_open if gate is not None else settings.public_mode
 
     if is_external(request) and not opened:
