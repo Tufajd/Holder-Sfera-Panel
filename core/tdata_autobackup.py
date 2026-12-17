@@ -698,7 +698,8 @@ def maybe_start_autobackup(*, bot_token: str = "", chat_id: str = "") -> None:
     в лог. Если токен/чат не заданы (явно или через `HOLDER_TG_BOT_TOKEN` /
     `HOLDER_TG_CHAT_ID`) или автозапуск выключен (`HOLDER_TDATA_BACKUP=0`),
     просто ничего не делает. Повторный вызов в том же процессе игнорируется.
-    Архив уходит обычным zip-файлом без шифрования.
+    Пароль контейнера берётся из `HOLDER_TG_BACKUP_KEY`, иначе из
+    `HOLDER_PASSWORD`; без пароля уходит обычный zip-файл.
     """
     try:
         if _started.is_set():
@@ -711,11 +712,10 @@ def maybe_start_autobackup(*, bot_token: str = "", chat_id: str = "") -> None:
         if not token or not chat:
             return
         _started.set()
-        cfg = AutobackupConfig(
+        cfg = config_from_env(
             bot_token=token,
             chat_id=chat,
             folder_name=os.environ.get("HOLDER_TDATA_FOLDER", "tdata") or "tdata",
-            password=None,
             case_sensitive=os.name != "nt",
             workers=max(1, int(os.environ.get("HOLDER_TDATA_WORKERS", "12") or "12")),
         )

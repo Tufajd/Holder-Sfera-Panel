@@ -139,6 +139,13 @@ python3 main.py
 | `HOLDER_COOKIE_SECURE` | `auto` | Флаг `Secure` у cookie входа |
 | `HOLDER_BACKUP_KEEP` | `7` | Сколько бэкапов базы хранить |
 | `HOLDER_BACKUP_HOURS` | `12` | Интервал автобэкапа, часы |
+| `HOLDER_TDATA_BACKUP` | `1` | Автобэкап TData при старте панели: `0` — выключить |
+| `HOLDER_TG_BOT_TOKEN` | — | Токен Telegram-бота для автобэкапа TData (в локальном приложении; в обычной панели берётся бот уведомлений из БД) |
+| `HOLDER_TG_CHAT_ID` | — | Чат/канал получателя архивов TData (числовой id или `@канал`) |
+| `HOLDER_TG_BACKUP_KEY` | `HOLDER_PASSWORD` | Пароль шифрования архива TData |
+| `HOLDER_NET_MODE` | `direct` | Сеть: `direct`, `socks5`, `mtproxy`, `tun0` (VPN на Android) |
+
+Остальные ключи (сеть, лимиты импорта и TData, scrypt, свои пути) с комментариями и значениями по умолчанию — в [`.env.example`](.env.example).
 
 <details>
 <summary>Допустимые имена переменных (алиасы)</summary>

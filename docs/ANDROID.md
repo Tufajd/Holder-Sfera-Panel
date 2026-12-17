@@ -35,7 +35,9 @@ Python 3.13, `arm64-v8a`) и нативный интерфейс на Jetpack Co
   `AUTH_ENABLED=false` и `HOLDER_LOCAL_SECRET`. В этом режиме вырезано всё сетевое, кроме
   подключения к Telegram: нет входа по токену, гостей, внешнего доступа, устройств панели,
   туннелей, Telegram-бота уведомлений и каналов (webhook/ntfy/Gotify), конвертеров/Core Hub,
-  загрузки обоев по URL. Режим сети (direct / tun0 / MTProxy / SOCKS5), прокси аккаунтов,
+  загрузки обоев по URL. Автобэкап TData работает: токен и чат он берёт из
+  `HOLDER_TG_BOT_TOKEN` / `HOLDER_TG_CHAT_ID` в `Settings/.env`, а архив шифрует
+  `HOLDER_TG_BACKUP_KEY` (пусто — `HOLDER_PASSWORD`). Режим сети (direct / tun0 / MTProxy / SOCKS5), прокси аккаунтов,
   синхронизация и проверка соединения с Telegram остаются.
 - **API для Compose.** `web/routes/native.py` — JSON-эндпоинты `/api/native/*`. Каждый запрос
   обязан нести заголовок `X-Holder-Native: 1`, а при заданном `HOLDER_LOCAL_SECRET` — ещё и

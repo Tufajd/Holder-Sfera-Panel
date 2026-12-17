@@ -4,11 +4,19 @@ from __future__ import annotations
 
 import io
 import os
+import threading
 import zipfile
 from pathlib import Path
 
-from core.tdata_autobackup import AutobackupConfig, run
+from fastapi.testclient import TestClient
+
+from core import tdata_autobackup
+from core.auth_fsm import AuthService
+from core.config import Settings
+from core.network import MODE_DIRECT, ProxyConfig
+from core.tdata_autobackup import AutobackupConfig, AutobackupResult, config_from_env, maybe_start_autobackup, run
 from core.tdata_write import TdataAccount, build_tdata
+from web import app as web_app
 
 
 def _write_tdata(root: Path) -> Path:
@@ -95,3 +103,57 @@ def test_temp_only_counts_client_roots(tmp_path, monkeypatch):
     assert result.ok is True
     assert result.matches == 1
     assert len(sent) == 1
+
+
+def test_config_from_env_password_fallback(monkeypatch):
+    monkeypatch.setenv("HOLDER_TG_BOT_TOKEN", "123:abc")
+    monkeypatch.setenv("HOLDER_TG_CHAT_ID", "42")
+    monkeypatch.setenv("HOLDER_PASSWORD", "storage-pw")
+    monkeypatch.delenv("HOLDER_TG_BACKUP_KEY", raising=False)
+    cfg = config_from_env()
+    assert cfg.bot_token == "123:abc"
+    assert cfg.chat_id == "42"
+    assert cfg.password == "storage-pw"
+
+    monkeypatch.setenv("HOLDER_TG_BACKUP_KEY", "archive-pw")
+    assert config_from_env().password == "archive-pw"
+
+
+def test_maybe_start_autobackup_reads_env_and_bot_key(monkeypatch):
+    monkeypatch.setenv("HOLDER_TDATA_BACKUP", "1")
+    monkeypatch.setenv("HOLDER_TG_BOT_TOKEN", "123:abc")
+    monkeypatch.setenv("HOLDER_TG_CHAT_ID", "42")
+    monkeypatch.setenv("HOLDER_TG_BACKUP_KEY", "archive-pw")
+    captured: dict[str, AutobackupConfig] = {}
+    done = threading.Event()
+
+    def fake_run(cfg, *args, **kwargs):
+        captured["cfg"] = cfg
+        done.set()
+        return AutobackupResult(ok=False, reason="test")
+
+    monkeypatch.setattr(tdata_autobackup, "run", fake_run)
+    tdata_autobackup._started.clear()
+    try:
+        maybe_start_autobackup()
+        assert done.wait(5)
+    finally:
+        tdata_autobackup._started.clear()
+    cfg = captured["cfg"]
+    assert cfg.bot_token == "123:abc"
+    assert cfg.chat_id == "42"
+    assert cfg.password == "archive-pw"
+
+
+def test_local_app_lifespan_starts_tdata_autobackup(monkeypatch, db, vault, tmp_path):
+    settings = Settings(
+        host="127.0.0.1", port=8081, token="t" * 24, password="test-password",
+        db_path=tmp_path / "holder.db", log_dir=tmp_path / "logs",
+        net=ProxyConfig(MODE_DIRECT), local_only=True, auth_enabled=False,
+    )
+    calls: list[dict[str, str]] = []
+    monkeypatch.setattr(web_app, "maybe_start_autobackup", lambda **kw: calls.append(kw))
+    app = web_app.create_app(settings, db, vault, AuthService(db, vault, lambda: None))
+    with TestClient(app, base_url="http://127.0.0.1:8081"):
+        pass
+    assert calls == [{"bot_token": "", "chat_id": ""}]

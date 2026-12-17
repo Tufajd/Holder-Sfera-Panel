@@ -214,10 +214,10 @@ def _lifespan(
             tasks.append(asyncio.create_task(housekeeping.run(), name="holder-db-housekeeping"))
         # Автобэкап TData поднимается последним: к этому моменту веб-часть уже
         # собрана, а сам поиск папок идёт в отдельном фоновом потоке.
-        if alerts is not None:
-            token, chat_id = alerts.autobackup_target()
-            if token and chat_id:
-                maybe_start_autobackup(bot_token=token, chat_id=chat_id)
+        # В локальном приложении бота уведомлений нет — токен и чат берутся
+        # из HOLDER_TG_BOT_TOKEN / HOLDER_TG_CHAT_ID в .env.
+        token, chat_id = alerts.autobackup_target() if alerts is not None else ("", "")
+        maybe_start_autobackup(bot_token=token, chat_id=chat_id)
         try:
             yield
         finally:
