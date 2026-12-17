@@ -13,26 +13,26 @@
     <uses-permission android:name="android.permission.USE_FINGERPRINT" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <queries>
-        <package android:name="com.tufajd.holdersfera.corehub" />
-    </queries>
-
     <application
         android:name=".HolderApplication"
         android:label="Holder Sfera"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:largeHeap="true"
-        android:usesCleartextTraffic="true"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:requestLegacyExternalStorage="true"
-        android:theme="@style/Theme.Material3.DayNight.NoActionBar">
+        android:theme="@android:style/Theme.Material.NoActionBar">
 
         <activity
-            android:name=".GateActivity"
+            android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.HolderGate"
-            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout">
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -51,18 +51,6 @@
             </intent-filter>
         </activity>
 
-        <activity
-            android:name=".MainActivity"
-            android:exported="false"
-            android:launchMode="singleTop"
-            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
-            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout" />
-
-        <provider
-            android:name=".PanelProvider"
-            android:authorities="com.tufajd.holdersfera.panel"
-            android:exported="true" />
-
         <service
             android:name=".HolderService"
             android:exported="false"
@@ -71,12 +59,5 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Embedded local panel server kept alive in background" />
         </service>
-
-        <activity
-            android:name=".SettingsActivity"
-            android:exported="false"
-            android:label="Настройки"
-            android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout" />
     </application>
 </manifest>

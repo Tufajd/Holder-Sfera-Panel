@@ -1,3 +1,15 @@
+import java.util.Properties
+
+val holderSigningProps = Properties().apply {
+    val f = File(System.getProperty("user.home"), ".holder-sfera/signing.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
+fun holderSigningProp(name: String): String =
+    System.getenv(name)?.takeIf { it.isNotBlank() }
+        ?: holderSigningProps.getProperty(name)
+        ?: error("Нет настройки подписи $name: заполните ~/.holder-sfera/signing.properties (в репозиторий ключи не кладутся)")
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -11,10 +23,10 @@ android {
 
     signingConfigs {
         create("corehub") {
-            storeFile = rootProject.file("signing/corehub.p12")
-            storePassword = "android"
-            keyAlias = "corehub"
-            keyPassword = "android"
+            storeFile = file(holderSigningProp("HOLDER_STORE_FILE"))
+            storePassword = holderSigningProp("HOLDER_STORE_PASSWORD")
+            keyAlias = holderSigningProp("HOLDER_KEY_ALIAS")
+            keyPassword = holderSigningProp("HOLDER_KEY_PASSWORD")
         }
     }
 

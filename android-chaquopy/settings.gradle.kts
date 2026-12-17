@@ -5,7 +5,6 @@ pluginManagement {
         gradlePluginPortal()
     }
 }
-
 dependencyResolutionManagement {
     repositories {
         google()
@@ -15,4 +14,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "HolderSferaChaquopy"
 include(":app")
-include(":corehub")
