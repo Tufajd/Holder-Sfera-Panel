@@ -25,6 +25,10 @@ AUTH_KEY_LEN = 256
 MD5_LEN = 16
 LOCAL_SALT_LEN = 32
 KEY_ITERATIONS_PASSCODE = 100000
+LEGACY_KDF_VERSION = 2001014
+LEGACY_ITERATIONS_PASSCODE = 4000
+LEGACY_ITERATIONS_NONE = 4
+LEGACY_KEY_LEN = 136
 DC_ADDRESS = {
     1: "149.154.175.53",
     2: "149.154.167.51",
@@ -310,9 +314,9 @@ def _build_sessions(
     key_path = _pick_file(tdata, "key_data")
     if key_path is None:
         raise TDataConversionError("MISSING_TDATA_FILES")
-    salt, key_encrypted, info_encrypted = _read_keys_file(key_path, limits)
-    passcode_key = _create_local_key(salt, passcode.encode("utf-8"))
-    key_data = _decrypt_local(key_encrypted, passcode_key)
+    version, salt, key_encrypted, info_encrypted = _read_keys_file(key_path, limits)
+    passcode_bytes = passcode.encode("utf-8")
+    key_data = _decrypt_passcode_key(key_encrypted, salt, passcode_bytes, version)
     local_key = _Reader(key_data[4:]).take(AUTH_KEY_LEN)
     info_data = _decrypt_local(info_encrypted, local_key)
     info = _Reader(info_data[4:])
@@ -353,8 +357,8 @@ def _build_sessions(
     return result
 
 
-def _read_keys_file(path: Path, limits: TdataLimits) -> tuple[bytes, bytes, bytes]:
-    content = _read_checked_file(path, limits)
+def _read_keys_file(path: Path, limits: TdataLimits) -> tuple[int, bytes, bytes, bytes]:
+    version, content = _read_tdf_file(path, limits)
     try:
         stream = _Reader(content)
         salt = stream.qbytearray()
@@ -364,10 +368,10 @@ def _read_keys_file(path: Path, limits: TdataLimits) -> tuple[bytes, bytes, byte
         raise TDataConversionError("UNSUPPORTED_TDATA_VERSION") from exc
     if len(salt) != LOCAL_SALT_LEN or not key_encrypted or not info_encrypted:
         raise TDataConversionError("UNSUPPORTED_TDATA_VERSION")
-    return salt, key_encrypted, info_encrypted
+    return version, salt, key_encrypted, info_encrypted
 
 
-def _read_checked_file(path: Path, limits: TdataLimits) -> bytes:
+def _read_tdf_file(path: Path, limits: TdataLimits) -> tuple[int, bytes]:
     try:
         if path.stat().st_size > limits.service_file_max_bytes:
             raise TDataConversionError("UNSUPPORTED_TDATA_VERSION")
@@ -391,10 +395,21 @@ def _read_checked_file(path: Path, limits: TdataLimits) -> bytes:
     ).digest()
     if digest != data[-MD5_LEN:]:
         raise TDataConversionError("CONVERSION_FAILED")
-    return content
+    return version, content
 
 
-def _create_local_key(salt: bytes, passcode: bytes) -> bytes:
+def _create_local_key(salt: bytes, passcode: bytes, version: int | None = None) -> bytes:
+    """Ключ локального шифрования TData.
+
+    До Telegram Desktop 2.1.14 (версия заголовка < 2001014) применялся
+    PBKDF2-HMAC-SHA1 без предхэша; современный формат — SHA512 + PBKDF2-SHA512.
+    Без явной `version` всегда выбирается современный вариант.
+    """
+    if version is not None and version < LEGACY_KDF_VERSION:
+        iterations = (
+            LEGACY_ITERATIONS_PASSCODE if passcode else LEGACY_ITERATIONS_NONE
+        )
+        return hashlib.pbkdf2_hmac("sha1", passcode, salt, iterations, LEGACY_KEY_LEN)
     material = hashlib.sha512(salt)
     material.update(passcode)
     material.update(salt)
@@ -402,6 +417,22 @@ def _create_local_key(salt: bytes, passcode: bytes) -> bytes:
     return hashlib.pbkdf2_hmac(
         "sha512", material.digest(), salt, iterations, AUTH_KEY_LEN
     )
+
+
+def _decrypt_passcode_key(
+    key_encrypted: bytes, salt: bytes, passcode: bytes, version: int
+) -> bytes:
+    """Расшифровать локальный ключ; для старых TData допустить legacy KDF."""
+    try:
+        return _decrypt_local(
+            key_encrypted, _create_local_key(salt, passcode)
+        )
+    except _DecryptError:
+        if version >= LEGACY_KDF_VERSION:
+            raise
+        return _decrypt_local(
+            key_encrypted, _create_local_key(salt, passcode, version)
+        )
 
 
 def _decrypt_local(encrypted: bytes, key: bytes) -> bytes:
@@ -438,20 +469,37 @@ def _ige_decrypt(data: bytes, key: bytes, iv: bytes) -> bytes:
 
 
 def _read_auth_file(path: Path, local_key: bytes, limits: TdataLimits) -> tuple[int | None, int, bytes]:
-    content = _read_checked_file(path, limits)
+    _, content = _read_tdf_file(path, limits)
     try:
         encrypted = _Reader(content).qbytearray()
     except _FormatError as exc:
         raise TDataConversionError("CONVERSION_FAILED") from exc
     plain = _decrypt_local(encrypted, local_key)
-    stream = _Reader(plain[4:])
-    if stream.int32() != AUTH_BLOCK:
-        raise TDataConversionError("UNSUPPORTED_TDATA_VERSION")
-    try:
-        serialized = stream.qbytearray()
-    except _FormatError as exc:
-        raise TDataConversionError("CONVERSION_FAILED") from exc
-    return _parse_authorization(serialized)
+    result = _find_mtp_authorization(plain[4:])
+    if result is None:
+        raise TDataConversionError("CONVERSION_FAILED")
+    return result
+
+
+def _find_mtp_authorization(body: bytes) -> tuple[int | None, int, bytes] | None:
+    """Найти блок `dbiMtpAuthorization` (75) в расшифрованном потоке.
+
+    В старых и одиночных файлах блок идёт первым. Встречаются сборки, где
+    перед ним лежат другие блоки или обёртки, поэтому дополнительно ищем
+    сигнатуру 75 по всему телу и пробуем разобрать кандидатов.
+    """
+    marker = AUTH_BLOCK.to_bytes(4, "big")
+    start = 0
+    while True:
+        position = body.find(marker, start)
+        if position == -1:
+            return None
+        start = position + 1
+        try:
+            serialized = _Reader(body[position + 4:]).qbytearray()
+            return _parse_authorization(serialized)
+        except (TDataConversionError, _FormatError, ValueError, IndexError):
+            continue
 
 
 def _parse_authorization(serialized: bytes) -> tuple[int | None, int, bytes]:
@@ -462,7 +510,10 @@ def _parse_authorization(serialized: bytes) -> tuple[int | None, int, bytes]:
         user_id = stream.uint64()
         dc_id = stream.int32()
     keys = _read_auth_keys(stream)
-    _read_auth_keys(stream)
+    try:
+        _read_auth_keys(stream)
+    except (_FormatError, TDataConversionError):
+        pass
     for key_dc, key in keys:
         if key_dc == dc_id:
             return user_id, dc_id, key

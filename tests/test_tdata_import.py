@@ -22,7 +22,7 @@ from core.auth_fsm import AuthService
 from core.avatars import AvatarStore
 from core.errors import TDataConversionError
 from core.tdata_import import TdataImportService
-from core.tdata_read import read_tdata_session
+from core.tdata_read import read_tdata_session, read_tdata_sessions
 from core.telethon_import import ImportResult, TelethonImportService
 from tests.test_telethon_import import ImportPort, make_settings
 from tests.test_web import FakePort, csrf, login
@@ -93,11 +93,33 @@ def file_part(name: str) -> str:
     return "".join(letters)
 
 
-def auth_payload(dc_id: int, key: bytes, user_id: int = 777) -> bytes:
-    data = struct.pack(">ii", user_id, dc_id)
+def auth_payload(
+    dc_id: int,
+    key: bytes,
+    user_id: int = 777,
+    *,
+    wide: bool = False,
+    destroy: bool = True,
+) -> bytes:
+    if wide:
+        data = (
+            struct.pack(">ii", -1, -1)
+            + struct.pack(">Q", user_id)
+            + struct.pack(">i", dc_id)
+        )
+    else:
+        data = struct.pack(">ii", user_id, dc_id)
     data += struct.pack(">i", 1) + struct.pack(">i", dc_id) + key
-    data += struct.pack(">i", 0)
+    if destroy:
+        data += struct.pack(">i", 0)
     return data
+
+
+def legacy_local_key(salt: bytes, passcode: str) -> bytes:
+    rounds = 4000 if passcode else 4
+    return hashlib.pbkdf2_hmac(
+        "sha1", passcode.encode("utf-8"), salt, rounds, 136
+    )
 
 
 def make_tdata(
@@ -107,22 +129,34 @@ def make_tdata(
     dc_id: int = 2,
     key: bytes | None = None,
     user_id: int = 777,
+    wide: bool = False,
+    auth_prefix: bytes = b"",
+    destroy: bool = True,
+    version: int = 3000000,
+    legacy: bool = False,
 ) -> tuple[Path, bytes]:
     key = key or os.urandom(256)
     tdata = root / "tdata"
     tdata.mkdir(parents=True)
     salt = os.urandom(32)
-    passkey = local_key(salt, passcode)
+    passkey = (
+        legacy_local_key(salt, passcode)
+        if legacy
+        else local_key(salt, passcode)
+    )
     local = os.urandom(256)
     info_inner = struct.pack(">i", 1) + struct.pack(">i", 0) + struct.pack(">i", 0)
     key_blob = encrypted_blob(local, passkey)
     info_blob = encrypted_blob(info_inner, local)
     (tdata / "key_datas").write_bytes(
-        tdf_file(qba(salt) + qba(key_blob) + qba(info_blob))
+        tdf_file(qba(salt) + qba(key_blob) + qba(info_blob), version=version)
     )
-    auth_inner = struct.pack(">i", 75) + qba(auth_payload(dc_id, key, user_id))
+    payload = auth_payload(dc_id, key, user_id, wide=wide, destroy=destroy)
+    auth_inner = auth_prefix + struct.pack(">i", 75) + qba(payload)
     auth_blob = encrypted_blob(auth_inner, local)
-    (tdata / (file_part("data") + "s")).write_bytes(tdf_file(qba(auth_blob)))
+    (tdata / (file_part("data") + "s")).write_bytes(
+        tdf_file(qba(auth_blob), version=version)
+    )
     return tdata, key
 
 
@@ -210,6 +244,49 @@ def test_plain_tdata_becomes_session(tmp_path):
     assert session.dc_id == 2
     assert session.server_address == DC_ADDRESS[2]
     assert session.auth_key.key == key
+
+
+def test_legacy_kdf_without_passcode(tmp_path):
+    tdata, key = make_tdata(tmp_path / "src", legacy=True, version=1000000)
+    archive = zip_dir(tdata, tmp_path / "legacy.zip", prefix="tdata/")
+    result = read_tdata_session(archive, tmp_path / "work")
+    assert StringSession(result).auth_key.key == key
+
+
+def test_legacy_kdf_with_passcode(tmp_path):
+    tdata, key = make_tdata(
+        tmp_path / "src", passcode="1234", legacy=True, version=1000000
+    )
+    archive = zip_dir(tdata, tmp_path / "legacy-pass.zip", prefix="tdata/")
+    with pytest.raises(TDataConversionError) as info:
+        read_tdata_session(archive, tmp_path / "work")
+    assert code_of(info) == "ENCRYPTED_TDATA"
+    result = read_tdata_session(archive, tmp_path / "work2", "1234")
+    assert StringSession(result).auth_key.key == key
+
+
+def test_wide_user_id_and_offset_auth_block(tmp_path):
+    wide_id = 8_000_000_000
+    tdata, key = make_tdata(
+        tmp_path / "src",
+        user_id=wide_id,
+        wide=True,
+        destroy=False,
+        auth_prefix=struct.pack(">ii", 999, 0),
+    )
+    archive = zip_dir(tdata, tmp_path / "wide.zip", prefix="tdata/")
+    sessions = read_tdata_sessions(archive, tmp_path / "work")
+    assert len(sessions) == 1
+    assert sessions[0].user_id == wide_id
+    assert sessions[0].dc_id == 2
+    assert StringSession(sessions[0].session).auth_key.key == key
+
+
+def test_broken_authorization_block_is_rejected():
+    from core.tdata_read import _find_mtp_authorization
+
+    assert _find_mtp_authorization(b"\x00\x00\x00\x4b\x00\x00\x01\x00short") is None
+    assert _find_mtp_authorization(bytearray(b"\x00\x00\x00\x4b" * 8)) is None
 
 
 def test_multiple_accounts_are_returned(tmp_path):
