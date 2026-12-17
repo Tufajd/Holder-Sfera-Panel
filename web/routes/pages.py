@@ -5,11 +5,15 @@ from __future__ import annotations
 import asyncio
 import csv
 import io
+import ipaddress
 import json
 import os
+import re
+import socket
 from datetime import datetime, timezone
+from html import unescape
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urljoin, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import (
@@ -25,7 +29,7 @@ from core import integrity as integrity_repo
 from core import status as status_repo
 from core.sync import last_run
 from core.version import APP_VERSION, TDATA_PARSER_VERSION
-from web.deps import AppDeps, get_deps, read_form
+from web.deps import AppDeps, get_deps, is_admin, read_form
 
 router = APIRouter()
 
@@ -557,6 +561,120 @@ def sync_context(deps: AppDeps) -> dict[str, Any]:
         "sync_can_pause": available and deps.sync is not None
         and (deps.settings.sync_enabled or deps.sync.busy or deps.sync.paused),
     }
+
+
+WALLPAPER_MAX_BYTES = 15 * 1024 * 1024
+
+
+def _check_wallpaper_url(value: str) -> str:
+    """Пропустить http(s)-ссылку; локальные адреса и имена хостов — нет.
+
+    DNS-ответ не проверяем: панель может ходить через VPN/туннель, где
+    публичные домены резолвятся в приватные адреса. Блокируем только явные
+    локальные имена и IP-литералы из частных диапазонов.
+    """
+    value = (value or "").strip()
+    if not value or len(value) > 2048:
+        raise HTTPException(status_code=400, detail="некорректная ссылка на обои")
+    parts = urlsplit(value)
+    if parts.scheme not in {"http", "https"} or not parts.hostname:
+        raise HTTPException(status_code=400, detail="нужна ссылка http:// или https://")
+    host = parts.hostname.lower().rstrip(".")
+    if host in {"localhost", "localhost.localdomain"} or host.endswith((".local", ".internal", ".home.arpa")):
+        raise HTTPException(status_code=400, detail="ссылки на локальную сеть запрещены")
+    try:
+        literal = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        literal = None
+    if literal is not None:
+        if not literal.is_global or literal.is_multicast:
+            raise HTTPException(status_code=400, detail="ссылки на локальную сеть запрещены")
+        return value
+    try:
+        socket.getaddrinfo(host, parts.port or (443 if parts.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+    except OSError as exc:
+        raise HTTPException(status_code=400, detail="не удалось найти хост из ссылки") from exc
+    return value
+
+
+def _wallpaper_from_html(page_url: str, body: str) -> str | None:
+    """Вытащить прямую ссылку на обои из HTML-страницы (og:image, wallhaven full)."""
+    host = (urlsplit(page_url).hostname or "").lower()
+    if host.endswith("wallhaven.cc"):
+        match = re.search(
+            r"(?:https?:)?//w\.wallhaven\.cc/full/[A-Za-z0-9/._-]+|/full/[A-Za-z0-9/._-]+",
+            body,
+        )
+        if match:
+            raw = match.group(0)
+            if raw.startswith("/full/"):
+                raw = "https://w.wallhaven.cc" + raw
+            elif raw.startswith("//"):
+                raw = "https:" + raw
+            return raw
+    patterns = (
+        r'<meta[^>]+(?:property|name)=["\'](?:og:image|twitter:image)["\'][^>]+content=["\']([^"\']+)',
+        r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\'](?:og:image|twitter:image)["\']',
+        r'<link[^>]+rel=["\'](?:image_src|apple-touch-icon)["\'][^>]+href=["\']([^"\']+)',
+    )
+    for pattern in patterns:
+        match = re.search(pattern, body, re.I)
+        if match:
+            href = unescape(match.group(1).strip())
+            if href:
+                return urljoin(page_url, href)
+    return None
+
+
+async def _fetch_wallpaper(url: str) -> tuple[bytes, str]:
+    """Скачать картинку по ссылке; если это страница — найти на ней og:image."""
+    import httpx
+
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; Holder Sfera wallpaper)"}
+    try:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=20.0, headers=headers) as client:
+            response = await client.get(url)
+            if response.status_code >= 400:
+                raise HTTPException(status_code=502, detail=f"сайт ответил кодом {response.status_code}")
+            _check_wallpaper_url(str(response.url))
+            ctype = (response.headers.get("content-type") or "").split(";")[0].strip().lower()
+            if ctype == "text/html" or (not ctype and b"<html" in response.content[:2048].lower()):
+                target = _wallpaper_from_html(str(response.url), response.text[:500_000])
+                if not target:
+                    raise HTTPException(status_code=502, detail="на странице не найдена картинка")
+                _check_wallpaper_url(target)
+                response = await client.get(target)
+                if response.status_code >= 400:
+                    raise HTTPException(status_code=502, detail=f"картинка ответила кодом {response.status_code}")
+                _check_wallpaper_url(str(response.url))
+                ctype = (response.headers.get("content-type") or "").split(";")[0].strip().lower()
+            if not ctype.startswith("image/"):
+                raise HTTPException(status_code=502, detail="ссылка ведёт не на картинку")
+            content = response.content
+            if len(content) > WALLPAPER_MAX_BYTES:
+                raise HTTPException(status_code=413, detail="картинка больше 15 МБ")
+            return content, ctype
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 — сеть может не ответить
+        raise HTTPException(status_code=502, detail="не удалось загрузить обои по ссылке") from exc
+
+
+@router.get("/api/theme/wallpaper")
+async def theme_wallpaper(
+    request: Request, url: str = "", deps: AppDeps = Depends(get_deps),
+) -> Response:
+    """Проксировать обои для своей темы: ссылка может вести на страницу с картинкой."""
+    if deps.settings.local_only:
+        raise HTTPException(status_code=404, detail="загрузка обоев по ссылке отключена")
+    if not is_admin(request):
+        raise HTTPException(status_code=403, detail="обои доступны только администратору")
+    target = _check_wallpaper_url(url)
+    content, ctype = await _fetch_wallpaper(target)
+    return Response(
+        content, media_type=ctype,
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
 
 
 def spawn_cycle(app, deps: AppDeps) -> None:

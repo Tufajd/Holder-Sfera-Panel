@@ -44,6 +44,9 @@
     <button type="button" class="swatch" data-theme-set="ember"><span class="sw" style="background:linear-gradient(135deg,#120b08 0 42%,#f97316 42% 70%,#fbbf24 70% 100%)"></span><span class="sw-name">Угли</span></button>
     <button type="button" class="swatch" data-theme-set="ocean"><span class="sw" style="background:linear-gradient(135deg,#04101f 0 42%,#0ea5e9 42% 70%,#22d3ee 70% 100%)"></span><span class="sw-name">Океан</span></button>
     <button type="button" class="swatch" data-theme-set="nebula"><span class="sw" style="background:linear-gradient(135deg,#0b0717 0 42%,#a855f7 42% 70%,#ec4899 70% 100%)"></span><span class="sw-name">Небула</span></button>
+    <button type="button" class="swatch" data-theme-set="matrix"><span class="sw" style="background:linear-gradient(135deg,#020805 0 42%,#22c55e 42% 70%,#86efac 70% 100%)"></span><span class="sw-name">Матрица</span></button>
+    <button type="button" class="swatch" data-theme-set="sakura"><span class="sw" style="background:linear-gradient(135deg,#150a10 0 42%,#ff8fbf 42% 70%,#ffc2dd 70% 100%)"></span><span class="sw-name">Сакура</span></button>
+    <button type="button" class="swatch" data-theme-set="cyber"><span class="sw" style="background:linear-gradient(135deg,#080414 0 42%,#ff4fd8 42% 70%,#22d3ee 70% 100%)"></span><span class="sw-name">Кибер</span></button>
   </div>
   <h2 class="sub">Material You: тема из любого цвета</h2>
   <div class="seedrow">
@@ -76,6 +79,12 @@
           <option value="grid">неоновая сетка</option>
           <option value="embers">искры</option>
           <option value="rain">дождь</option>
+          <option value="snow">снег</option>
+          <option value="matrix">цифровой дождь (матрица)</option>
+          <option value="sakura">лепестки сакуры</option>
+          <option value="fireflies">светлячки</option>
+          <option value="meteor">звёздный дождь (метеоры)</option>
+          <option value="bubbles">пузыри</option>
         </select>
       </label>
       <label>Сила эффекта
@@ -98,6 +107,16 @@
     <label class="custom-image">Картинка фона (URL)
       <input type="url" id="ct-image" placeholder="https://… или загрузите файл" autocomplete="off" spellcheck="false">
     </label>
+    <label class="custom-image">Подгонка картинки (как в GNOME)
+      <select id="ct-image-fit">
+        <option value="zoom">Заполнить экран — zoom</option>
+        <option value="scaled">Вписать целиком — scaled</option>
+        <option value="stretched">Растянуть — stretched</option>
+        <option value="centered">По центру без масштаба — centered</option>
+        <option value="wallpaper">Мозаика без растяжения — wallpaper</option>
+      </select>
+      <small class="muted">Небольшая картинка не мылится в режимах «По центру» и «Мозаика». Для «Заполнить» нужна картинка в разрешении экрана. Можно вставить и ссылку на страницу с обоями — панель найдёт картинку сама; файлы до 40 МБ сжимаются в браузере до размера фона.</small>
+    </label>
     <div class="actions">
       <label class="button secondary mini" for="ct-image-file">Загрузить файл</label>
       <input type="file" id="ct-image-file" accept="image/*" hidden>
@@ -106,6 +125,24 @@
       <button type="button" class="link" id="ct-reset">Сбросить</button>
     </div>
     <p class="muted small" id="ct-note" role="status"></p>
+  </div>
+  <h2 class="sub" id="matte">Матовость панелей</h2>
+  <p class="muted small">Прозрачность и размытие матовых подложек под карточками, списками, панелями и шапкой. Действует на весь интерфейс в любой теме и запоминается в браузере.</p>
+  <div class="custom-theme matte-theme">
+    <div class="custom-grid">
+      <label>Панели, списки, карточки
+        <input type="range" id="matte-panel" min="20" max="100" step="2" value="86">
+        <output for="matte-panel" id="matte-panel-out" class="muted small">86%</output>
+      </label>
+      <label>Стекло (шапка, плитки, меню)
+        <input type="range" id="matte-glass" min="20" max="100" step="2" value="72">
+        <output for="matte-glass" id="matte-glass-out" class="muted small">72%</output>
+      </label>
+      <label>Матовость (размытие)
+        <input type="range" id="matte-blur" min="0" max="40" step="1" value="16">
+        <output for="matte-blur" id="matte-blur-out" class="muted small">16 px</output>
+      </label>
+    </div>
   </div>
 </section>
 </div>

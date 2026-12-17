@@ -26,12 +26,22 @@ from core.preflight import PreflightResult
 from core.version import APP_VERSION, TDATA_PARSER_VERSION
 from web import policy, security
 from web.deps import (
-    AppDeps, active_panel_token, describe_error, get_deps, import_limit, is_admin,
+    AppDeps, active_panel_token, describe_error, get_deps, import_limit, is_admin, is_external,
     cookie_flags, read_form, read_form_lists,
 )
 from web.uploads import store_upload
 
 router = APIRouter(prefix="/settings")
+
+
+def _local_admin(request: Request) -> bool:
+    """Администратор именно с этого устройства (loopback), а не через туннель/сеть.
+
+    Внешний доступ управляет видимостью панели снаружи, поэтому менять его
+    может только локальный администратор: owner-cookie, пришедшая через
+    туннель (X-Forwarded-For), права на переключатель не даёт.
+    """
+    return is_admin(request) and not is_external(request)
 
 
 def _view(
@@ -97,7 +107,7 @@ def _view(
 def _access_context(request: Request, deps: AppDeps) -> dict[str, Any]:
     """Данные панели «Внешний доступ»: она видна только админу устройства."""
     gate = deps.access
-    admin = is_admin(request) and gate is not None
+    admin = _local_admin(request) and gate is not None
     grants = policy.load(deps.db.conn)
     return {
         "is_admin": admin,
@@ -160,9 +170,11 @@ async def save_network(
 @router.post("/access")
 async def set_access(request: Request, deps: AppDeps = Depends(get_deps)) -> Response:
     """Открыть или закрыть внешний доступ на лету. Только с самого устройства (127.0.0.1)."""
+    if deps.settings.local_only:
+        return JSONResponse({"ok": False, "error": "Недоступно в локальном приложении"}, status_code=404)
     form = await read_form(request)
     gate = deps.access
-    if gate is None or not is_admin(request):
+    if gate is None or not _local_admin(request):
         return JSONResponse({"ok": False, "error": "Доступно только администратору устройства"}, status_code=403)
     want = form.get("open") == "1"
     if want and not gate.can_open:
@@ -194,6 +206,8 @@ async def rotate_panel_token(
     request: Request, deps: AppDeps = Depends(get_deps)
 ) -> Response:
     """Сменить токен входа без перезапуска и выдать сессию под новый ключ."""
+    if deps.settings.local_only:
+        return JSONResponse({"ok": False, "error": "Недоступно в локальном приложении"}, status_code=404)
     form = await read_form(request)
     if not is_admin(request):
         return _view(request, deps, status=403,
@@ -283,6 +297,8 @@ async def save_sync_schedule(
 @router.post("/guests")
 async def set_guests(request: Request, deps: AppDeps = Depends(get_deps)) -> Response:
     """Сохранить права гостей и разослать их всем открытым вкладкам через SSE."""
+    if deps.settings.local_only:
+        return JSONResponse({"ok": False, "error": "Недоступно в локальном приложении"}, status_code=404)
     _, caps = await read_form_lists(request, "cap")
     if not is_admin(request):
         return JSONResponse({"ok": False, "error": "Доступно только администратору устройства"}, status_code=403)
@@ -300,9 +316,11 @@ async def set_guests(request: Request, deps: AppDeps = Depends(get_deps)) -> Res
 @router.post("/access/expiry")
 async def set_access_expiry(request: Request, deps: AppDeps = Depends(get_deps)) -> Response:
     """Автозакрытие внешнего доступа через N минут (0 — выключить таймер)."""
+    if deps.settings.local_only:
+        return JSONResponse({"ok": False, "error": "Недоступно в локальном приложении"}, status_code=404)
     form = await read_form(request)
     gate = deps.access
-    if gate is None or not is_admin(request):
+    if gate is None or not _local_admin(request):
         return JSONResponse({"ok": False, "error": "Доступно только администратору устройства"}, status_code=403)
     try:
         minutes = int(form.get("minutes", "0"))
@@ -318,8 +336,10 @@ async def set_access_expiry(request: Request, deps: AppDeps = Depends(get_deps))
 @router.get("/access.json")
 async def access_state(request: Request, deps: AppDeps = Depends(get_deps)) -> Response:
     """Текущее состояние для панели настроек (только админ)."""
+    if deps.settings.local_only:
+        return JSONResponse({"ok": False, "error": "Недоступно в локальном приложении"}, status_code=404)
     gate = deps.access
-    if gate is None or not is_admin(request):
+    if gate is None or not _local_admin(request):
         return JSONResponse({"ok": False}, status_code=403)
     return JSONResponse({"ok": True, "open": gate.is_open, "clients": gate.external_clients,
                          "expires_in": gate.remaining(), "can_open": gate.can_open})
@@ -421,6 +441,8 @@ def network_modes() -> list[dict[str, Any]]:
 @router.post("/alerts", response_class=HTMLResponse)
 async def save_alerts(request: Request, deps: AppDeps = Depends(get_deps)) -> Response:
     """Сохранить токен бота и переключатель уведомлений."""
+    if deps.settings.local_only:
+        return JSONResponse({"ok": False, "error": "Недоступно в локальном приложении"}, status_code=404)
     form = await read_form(request)
     if not is_admin(request) or deps.alerts is None:
         return _view(request, deps, status=403,
@@ -442,6 +464,8 @@ async def save_alert_channels(
     request: Request, deps: AppDeps = Depends(get_deps)
 ) -> Response:
     """Сохранить webhook/ntfy/Gotify и ежедневный дайджест."""
+    if deps.settings.local_only:
+        return JSONResponse({"ok": False, "error": "Недоступно в локальном приложении"}, status_code=404)
     form = await read_form(request)
     if not is_admin(request) or deps.alerts is None:
         return _view(request, deps, status=403,
@@ -474,6 +498,8 @@ async def save_alert_channels(
 @router.post("/alerts/bind", response_class=HTMLResponse)
 async def bind_alerts(request: Request, deps: AppDeps = Depends(get_deps)) -> Response:
     """Выдать код для привязки профиля администратора к боту."""
+    if deps.settings.local_only:
+        return JSONResponse({"ok": False, "error": "Недоступно в локальном приложении"}, status_code=404)
     await read_form(request)
     if not is_admin(request) or deps.alerts is None:
         return _view(request, deps, status=403,
@@ -491,6 +517,8 @@ async def bind_alerts(request: Request, deps: AppDeps = Depends(get_deps)) -> Re
 @router.post("/alerts/unbind", response_class=HTMLResponse)
 async def unbind_alerts(request: Request, deps: AppDeps = Depends(get_deps)) -> Response:
     """Отвязать профиль администратора от бота."""
+    if deps.settings.local_only:
+        return JSONResponse({"ok": False, "error": "Недоступно в локальном приложении"}, status_code=404)
     await read_form(request)
     if not is_admin(request) or deps.alerts is None:
         return _view(request, deps, status=403,
@@ -503,6 +531,8 @@ async def unbind_alerts(request: Request, deps: AppDeps = Depends(get_deps)) -> 
 @router.post("/alerts/test", response_class=HTMLResponse)
 async def test_alerts(request: Request, deps: AppDeps = Depends(get_deps)) -> Response:
     """Отправить проверочное сообщение через подключённого бота."""
+    if deps.settings.local_only:
+        return JSONResponse({"ok": False, "error": "Недоступно в локальном приложении"}, status_code=404)
     await read_form(request)
     if not is_admin(request) or deps.alerts is None:
         return _view(request, deps, status=403,
@@ -518,6 +548,8 @@ async def test_alerts(request: Request, deps: AppDeps = Depends(get_deps)) -> Re
 @router.get("/alerts.json")
 async def alerts_state(request: Request, deps: AppDeps = Depends(get_deps)) -> Response:
     """Состояние бота для автоматического обновления блока настроек."""
+    if deps.settings.local_only:
+        return JSONResponse({"ok": False, "error": "Недоступно в локальном приложении"}, status_code=404)
     if not is_admin(request) or deps.alerts is None:
         return JSONResponse({"ok": False}, status_code=403)
     return JSONResponse({"ok": True, **deps.alerts.status()})
@@ -572,11 +604,11 @@ async def download_export(name: str, deps: AppDeps = Depends(get_deps)) -> Respo
     allowed = {item["name"] for item in portability.list_exports(deps.db)}
     if name not in allowed:
         raise HTTPException(status_code=404, detail="Архив не найден")
-    path = portability.exports_dir(deps.db) / name
-    if not path.is_file():
+    path = portability.panel_export_path(deps.db, name)
+    if path is None:
         raise HTTPException(status_code=404, detail="Архив не найден")
     return FileResponse(path, media_type="application/octet-stream", filename=name,
-                        headers={"Cache-Control": "no-store"})
+                        headers={"Cache-Control": "no-store", **portability.saved_path_header(path)})
 
 
 PENDING_TTL = 3600
@@ -764,6 +796,8 @@ async def save_maintenance(request: Request, deps: AppDeps = Depends(get_deps)) 
 @router.post("/notifications", response_class=HTMLResponse)
 async def save_notifications(request: Request, deps: AppDeps = Depends(get_deps)) -> Response:
     """Переключатели уведомлений об ошибках и endpoint метрик."""
+    if deps.settings.local_only:
+        return JSONResponse({"ok": False, "error": "Недоступно в локальном приложении"}, status_code=404)
     form = await read_form(request)
     if not is_admin(request):
         return _view(request, deps, status=403, error="Доступно только администратору устройства")

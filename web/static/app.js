@@ -896,7 +896,10 @@
     var url = new URL(form.action, location.href);
     if (!sameOrigin(url) || /^\/(logout|login)(\/|$)/.test(url.pathname)) { return; }
     event.preventDefault();
-    var body = hasFiles(form) ? new FormData(form) : new URLSearchParams(new FormData(form));
+    var submitter = event.submitter || null;
+    var formData = new FormData(form);
+    if (submitter && submitter.name) { formData.append(submitter.name, submitter.value || ''); }
+    var body = hasFiles(form) ? formData : new URLSearchParams(formData);
     load(url.href, { method: 'POST', body: body }, null, true);
   });
 
@@ -1488,11 +1491,19 @@
   var CUSTOM_KEY = 'holder.custom';
   var CUSTOM_DEFAULTS = {
     mode: 'dark', bg: '#0b0e14', panel: '#121826', accent: '#6aa8ff',
-    effect: 'none', strength: 70, speed: 100, radius: 100, scale: 100, image: ''
+    effect: 'none', strength: 70, speed: 100, radius: 100, scale: 100,
+    image: '', fit: 'zoom', surfaces: {}
   };
   var FX_EFFECTS = ['aurora', 'waves', 'stars', 'grid', 'embers', 'rain'];
-  var CUSTOM_VARS = ['--c-bg', '--c-panel', '--c-accent', '--c-on', '--custom-bg', '--fx-strength', '--fx-glow',
-    '--fx-dur-slow', '--fx-dur-mid', '--fx-dur-fast', '--fx-a', '--fx-b', '--fx-c',
+  var BG_FIT = {
+    zoom: { size: 'cover', repeat: 'no-repeat' },
+    scaled: { size: 'contain', repeat: 'no-repeat' },
+    stretched: { size: '100% 100%', repeat: 'no-repeat' },
+    centered: { size: 'auto', repeat: 'no-repeat' },
+    wallpaper: { size: 'auto', repeat: 'repeat' }
+  };
+  var CUSTOM_VARS = ['--c-bg', '--c-panel', '--c-accent', '--c-on', '--custom-bg', '--custom-bg-size', '--custom-bg-repeat',
+    '--fx-strength', '--fx-glow', '--fx-dur-slow', '--fx-dur-mid', '--fx-dur-fast', '--fx-a', '--fx-b', '--fx-c',
     '--r-xs', '--r-sm', '--r-md', '--r-lg', '--r-xl'];
   var mcuLoading = null;
 
@@ -1519,11 +1530,136 @@
 
   /* ---------- своя тема: палитра, фон, эффект, углы, масштаб ---------- */
   function loadCustom() {
+    var result = Object.assign({}, CUSTOM_DEFAULTS);
     try {
       var raw = JSON.parse(load_(CUSTOM_KEY) || 'null');
-      if (raw && typeof raw === 'object') { return Object.assign({}, CUSTOM_DEFAULTS, raw); }
+      if (raw && typeof raw === 'object') { result = Object.assign(result, raw); }
     } catch (e) { /* битое значение — берём значения по умолчанию */ }
-    return Object.assign({}, CUSTOM_DEFAULTS);
+    result.mode = result.mode === 'light' ? 'light' : 'dark';
+    if (!result.surfaces || typeof result.surfaces !== 'object') { result.surfaces = {}; }
+    result.surfaces[result.mode] = { bg: result.bg, panel: result.panel };
+    return result;
+  }
+
+  function mixHex(a, b, t) {
+    var parse = function (hex) {
+      var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+      return m ? m[1] : '000000';
+    };
+    var ha = parse(a), hb = parse(b), out = '#';
+    for (var i = 0; i < 6; i += 2) {
+      var va = parseInt(ha.slice(i, i + 2), 16), vb = parseInt(hb.slice(i, i + 2), 16);
+      var n = Math.max(0, Math.min(255, Math.round(va * (1 - t) + vb * t)));
+      out += (n < 16 ? '0' : '') + n.toString(16);
+    }
+    return out;
+  }
+
+  function switchCustomMode(newMode) {
+    var c = readCustomControls();
+    var mode = newMode === 'light' ? 'light' : 'dark';
+    if (!c.surfaces || typeof c.surfaces !== 'object') { c.surfaces = {}; }
+    c.surfaces[c.mode] = { bg: c.bg, panel: c.panel };
+    var target = c.surfaces[mode];
+    if (!target) {
+      target = mode === 'light'
+        ? { bg: mixHex(c.bg, '#ffffff', 0.92), panel: mixHex(c.panel, '#ffffff', 0.95) }
+        : { bg: mixHex(c.bg, '#0b0e14', 0.92), panel: mixHex(c.panel, '#121826', 0.92) };
+      c.surfaces[mode] = target;
+    }
+    c.mode = mode;
+    c.bg = target.bg;
+    c.panel = target.panel;
+    applyCustomTheme(c, true);
+  }
+
+  /* ---------- матовость панелей (общая для всех тем) ---------- */
+  var MATTE_KEY = 'holder.matte';
+  var MATTE_DEFAULTS = { panel: 86, glass: 72, blur: 16 };
+
+  function loadMatte() {
+    var result = Object.assign({}, MATTE_DEFAULTS);
+    try {
+      var raw = JSON.parse(load_(MATTE_KEY) || 'null');
+      if (raw && typeof raw === 'object') { result = Object.assign(result, raw); }
+    } catch (e) { /* значения по умолчанию */ }
+    return result;
+  }
+  function syncMatteControls(m) {
+    if (!document.getElementById('matte-panel')) { return; }
+    var set = function (id, value) { var el = document.getElementById(id); if (el && String(el.value) !== String(value)) { el.value = value; } };
+    set('matte-panel', m.panel); set('matte-glass', m.glass); set('matte-blur', m.blur);
+    var out = function (id, text) { var el = document.getElementById(id); if (el) { el.textContent = text; } };
+    out('matte-panel-out', m.panel + '%');
+    out('matte-glass-out', m.glass + '%');
+    out('matte-blur-out', m.blur + ' px');
+  }
+  function applyMatte(m, save) {
+    m = Object.assign({}, MATTE_DEFAULTS, m || {});
+    var panel = Math.max(10, Math.min(100, Number(m.panel) || 86));
+    var glass = Math.max(10, Math.min(100, Number(m.glass) || 72));
+    var blur = Math.max(0, Math.min(60, Number.isFinite(Number(m.blur)) ? Number(m.blur) : 16));
+    var root = document.documentElement;
+    root.style.setProperty('--panel-alpha', panel + '%');
+    root.style.setProperty('--glass-alpha', glass + '%');
+    root.style.setProperty('--glass-blur', blur + 'px');
+    if (save) { store(MATTE_KEY, JSON.stringify({ panel: panel, glass: glass, blur: blur })); }
+    syncMatteControls({ panel: panel, glass: glass, blur: blur });
+  }
+  function matteFromControls() {
+    var num = function (id, fallback) {
+      var el = document.getElementById(id);
+      var n = el ? parseInt(el.value, 10) : NaN;
+      return Number.isFinite(n) ? n : fallback;
+    };
+    return { panel: num('matte-panel', 86), glass: num('matte-glass', 72), blur: num('matte-blur', 16) };
+  }
+  document.addEventListener('input', function (event) {
+    var id = event.target && event.target.id;
+    if (id === 'matte-panel' || id === 'matte-glass' || id === 'matte-blur') {
+      applyMatte(matteFromControls(), true);
+    }
+  });
+
+  /* ---------- фоновая графика: canvas-движок анимированных тем и эффектов ---------- */
+  var PRESET_FX = { aurora: 'aurora', nebula: 'nebula', ocean: 'ocean', ember: 'embers',
+    matrix: 'matrix', sakura: 'sakura', cyber: 'grid' };
+
+  function syncBackgroundFx(kind, strength, speed, light) {
+    if (!window.BGFX || typeof window.BGFX.set !== 'function') { return; }
+    window.BGFX.set({
+      kind: kind || 'none',
+      strength: strength == null ? 0.75 : strength,
+      speed: speed == null ? 1 : speed,
+      light: !!light
+    });
+  }
+
+  function shiftHue(hex, degrees) {
+    var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if (!m) { return hex; }
+    var n = parseInt(m[1], 16), r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+    var max = Math.max(r, g, b), min = Math.min(r, g, b), h, s, l = (max + min) / 2;
+    if (max === min) { h = 0; s = 0; } else {
+      var d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) { h = (g - b) / d + (g < b ? 6 : 0); }
+      else if (max === g) { h = (b - r) / d + 2; }
+      else { h = (r - g) / d + 4; }
+      h /= 6;
+    }
+    h = (h + degrees / 360 + 1) % 1;
+    var q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+    var hue = function (t) {
+      if (t < 0) { t += 1; }
+      if (t > 1) { t -= 1; }
+      if (t < 1 / 6) { return p + (q - p) * 6 * t; }
+      if (t < 1 / 2) { return q; }
+      if (t < 2 / 3) { return p + (q - p) * (2 / 3 - t) * 6; }
+      return p;
+    };
+    var toHex = function (v) { var x = Math.round(v * 255); return (x < 16 ? '0' : '') + x.toString(16); };
+    return '#' + toHex(hue(h + 1 / 3)) + toHex(hue(h)) + toHex(hue(h - 1 / 3));
   }
 
   function pickOnColor(hex) {
@@ -1535,8 +1671,74 @@
     return lum > 0.179 ? '#081020' : '#ffffff';
   }
 
+  function customImageHref(image) {
+    var value = String(image || '').trim();
+    if (!value) { return ''; }
+    if (/^data:/i.test(value)) { return value; }
+    if (/^https?:\/\//i.test(value)) {
+      // Прокси панели: сам скачает картинку, а если ссылка ведёт на страницу — найдёт обои на ней.
+      return '/api/theme/wallpaper?url=' + encodeURIComponent(value);
+    }
+    return value;
+  }
+
   function cssUrl(image) {
-    return 'url("' + String(image).replace(/\\/g, '%5C').replace(/"/g, '%22').replace(/[\r\n]/g, '') + '")';
+    return 'url("' + customImageHref(image).replace(/\\/g, '%5C').replace(/"/g, '%22').replace(/[\r\n]/g, '') + '")';
+  }
+
+  /* Подгонка загруженной картинки под фон: уменьшаем до разумного размера и жмём в JPEG,
+     чтобы обои любого разрешения помещались в localStorage и не мылились. */
+  function compressWallpaper(file) {
+    return new Promise(function (resolve, reject) {
+      var objectUrl = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(objectUrl);
+        var steps = [
+          { max: 2560, q: 0.86 }, { max: 2200, q: 0.82 },
+          { max: 1920, q: 0.78 }, { max: 1600, q: 0.72 }, { max: 1280, q: 0.66 }
+        ];
+        var canvas = document.createElement('canvas');
+        var ctx = canvas.getContext('2d');
+        var attempt = 0;
+        var next = function () {
+          if (attempt >= steps.length) { reject(new Error('size')); return; }
+          var step = steps[attempt++];
+          var scale = Math.min(1, step.max / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height));
+          var w = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+          var h = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+          canvas.width = w;
+          canvas.height = h;
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, w, h);
+          var data = canvas.toDataURL('image/jpeg', step.q);
+          if (data.length <= 1300000) { resolve(data); } else { next(); }
+        };
+        next();
+      };
+      img.onerror = function () { URL.revokeObjectURL(objectUrl); reject(new Error('decode')); };
+      img.src = objectUrl;
+    });
+  }
+
+  var lastWallpaperProbe = '';
+  function probeWallpaper(c) {
+    var note = document.getElementById('ct-note');
+    if (!note || !c.image || String(c.image).indexOf('data:') === 0) { return; }
+    var href = customImageHref(c.image);
+    if (href === lastWallpaperProbe) { return; }
+    lastWallpaperProbe = href;
+    note.textContent = 'Загружаем обои по ссылке…';
+    var probe = new Image();
+    probe.onload = function () {
+      note.textContent = 'Обои загружены (' + probe.naturalWidth + '×' + probe.naturalHeight + ').';
+    };
+    probe.onerror = function () {
+      lastWallpaperProbe = '';
+      note.textContent = 'Не удалось загрузить обои по ссылке — проверьте адрес или загрузите файл.';
+    };
+    probe.src = href;
   }
 
   function buildCustomVars(c) {
@@ -1546,7 +1748,7 @@
     var r = (Number.isFinite(radius) ? radius : 100) / 100;
     var vars = {
       '--c-bg': c.bg, '--c-panel': c.panel, '--c-accent': c.accent, '--c-on': pickOnColor(c.accent),
-      '--fx-a': c.accent, '--fx-b': c.accent, '--fx-c': c.accent,
+      '--fx-a': c.accent, '--fx-b': shiftHue(c.accent, 46), '--fx-c': shiftHue(c.accent, -52),
       '--fx-strength': (strength / 100).toFixed(2),
       '--fx-glow': Math.round(strength * 0.16) + '%',
       '--fx-dur-slow': (24 / speed).toFixed(1) + 's',
@@ -1558,16 +1760,24 @@
       '--r-lg': Math.round(24 * r) + 'px',
       '--r-xl': Math.round(30 * r) + 'px'
     };
+    var fit = BG_FIT[c.fit] || BG_FIT.zoom;
+    vars['--custom-bg-size'] = fit.size;
+    vars['--custom-bg-repeat'] = fit.repeat;
     if (c.image) { vars['--custom-bg'] = cssUrl(c.image); }
     return vars;
   }
 
   function syncCustomControls(c) {
     if (!document.getElementById('custom-theme')) { return; }
-    var setVal = function (id, value) { var el = document.getElementById(id); if (el && el.value !== String(value)) { el.value = value; } };
+    var setVal = function (id, value) {
+      var el = document.getElementById(id);
+      if (el && el.value !== String(value)) { el.value = value; }
+      if (el && window.HolderSelect) { window.HolderSelect.refresh(el); }
+    };
     setVal('ct-bg', c.bg); setVal('ct-panel', c.panel); setVal('ct-accent', c.accent);
     setVal('ct-effect', c.effect); setVal('ct-strength', c.strength);
     setVal('ct-speed', c.speed); setVal('ct-radius', c.radius); setVal('ct-scale', c.scale);
+    setVal('ct-image-fit', BG_FIT[c.fit] ? c.fit : 'zoom');
     var imageEl = document.getElementById('ct-image');
     if (imageEl) {
       var isData = String(c.image || '').indexOf('data:') === 0;
@@ -1595,7 +1805,7 @@
     };
     var url = String(val('ct-image', base.image) || '').trim();
     var image = url || (String(base.image || '').indexOf('data:') === 0 ? base.image : '');
-    return {
+    return Object.assign({}, base, {
       mode: base.mode === 'light' ? 'light' : 'dark',
       bg: val('ct-bg', base.bg) || base.bg,
       panel: val('ct-panel', base.panel) || base.panel,
@@ -1605,8 +1815,9 @@
       speed: num('ct-speed', base.speed),
       radius: num('ct-radius', base.radius),
       scale: num('ct-scale', base.scale),
-      image: image
-    };
+      image: image,
+      fit: BG_FIT[val('ct-image-fit', base.fit)] ? val('ct-image-fit', base.fit) : 'zoom'
+    });
   }
 
   function applyCustomTheme(c, save) {
@@ -1634,6 +1845,17 @@
     markTheme();
     syncCustomControls(c);
     syncThemeColor();
+    syncBackgroundFx(
+      c.effect && c.effect !== 'none' ? c.effect : 'none',
+      (Number(c.strength) || 70) / 100,
+      (Number(c.speed) || 100) / 100,
+      c.mode === 'light'
+    );
+    // Масштаб и углы меняют геометрию шапки: пересчитываем подушку активного пункта.
+    window.requestAnimationFrame(function () {
+      syncNav(currentPage());
+      moveInk(false);
+    });
   }
 
   function applyCustomFromControls() {
@@ -1641,6 +1863,7 @@
     applyCustomTheme(c, true);
     var note = document.getElementById('ct-note');
     if (note) { note.textContent = 'Своя тема сохранена в этом браузере.'; }
+    probeWallpaper(c);
   }
 
   function initCustomTheme() {
@@ -1657,28 +1880,29 @@
   document.addEventListener('change', function (event) {
     var target = event.target;
     if (!target) { return; }
-    if (['ct-bg', 'ct-panel', 'ct-accent', 'ct-effect', 'ct-image', 'ct-strength', 'ct-speed', 'ct-radius', 'ct-scale'].indexOf(target.id) !== -1) {
+    if (['ct-bg', 'ct-panel', 'ct-accent', 'ct-effect', 'ct-image', 'ct-image-fit', 'ct-strength', 'ct-speed', 'ct-radius', 'ct-scale'].indexOf(target.id) !== -1) {
       applyCustomFromControls();
       return;
     }
     if (target.id !== 'ct-image-file') { return; }
     var file = target.files && target.files[0];
     if (!file) { return; }
-    if (file.size > 2 * 1024 * 1024) {
-      toast('Файл больше 2 МБ — не сохранится в памяти браузера', 'error');
+    if (file.size > 40 * 1024 * 1024) {
+      toast('Файл больше 40 МБ — слишком большой для обоев', 'error');
       target.value = '';
       return;
     }
-    var reader = new FileReader();
-    reader.onload = function () {
+    var note = document.getElementById('ct-note');
+    if (note) { note.textContent = 'Готовим картинку…'; }
+    compressWallpaper(file).then(function (data) {
       var c = readCustomControls();
-      c.image = String(reader.result || '');
+      c.image = data;
       applyCustomTheme(c, true);
-      var note = document.getElementById('ct-note');
-      if (note) { note.textContent = 'Картинка загружена и сохранена в браузере.'; }
-    };
-    reader.onerror = function () { toast('Не удалось прочитать файл', 'error'); };
-    reader.readAsDataURL(file);
+      if (note) { note.textContent = 'Картинка сжата и сохранена в браузере.'; }
+    }).catch(function () {
+      toast('Не удалось обработать картинку', 'error');
+      if (note) { note.textContent = 'Не удалось обработать картинку.'; }
+    });
     target.value = '';
   });
   document.addEventListener('click', function (event) {
@@ -1686,9 +1910,7 @@
     if (!target || !target.closest) { return; }
     var modeBtn = target.closest('[data-ct-mode]');
     if (modeBtn) {
-      var c = readCustomControls();
-      c.mode = modeBtn.getAttribute('data-ct-mode') === 'light' ? 'light' : 'dark';
-      applyCustomTheme(c, true);
+      switchCustomMode(modeBtn.getAttribute('data-ct-mode'));
       return;
     }
     if (target.closest('#ct-image-clear')) {
@@ -1755,6 +1977,7 @@
     store(PAL_KEY, null);
     markTheme();
     syncThemeColor();
+    syncBackgroundFx(PRESET_FX[name] || 'none', 0.85, 1, false);
   }
 
   function ensureMcu() {
@@ -1858,6 +2081,7 @@
       store(PAL_KEY, JSON.stringify(Object.assign({ 'color-scheme': mode === 'light' ? 'light' : 'dark' }, vars)));
       markTheme();
       syncThemeColor();
+      syncBackgroundFx('none');
     }).catch(function () { toast('Не удалось построить палитру', 'error'); });
   }
 
@@ -2854,7 +3078,14 @@
       tab.classList.toggle('on', on);
       tab.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-    if (save) { try { window.localStorage.setItem(SETTINGS_TAB_KEY, name); } catch (e) { /* без хранилища */ } }
+    if (save) {
+      try { window.localStorage.setItem(SETTINGS_TAB_KEY, name); } catch (e) { /* без хранилища */ }
+      try {
+        if (window.history && window.history.replaceState) {
+          window.history.replaceState(null, '', '#settings-' + name);
+        }
+      } catch (e) { /* история недоступна */ }
+    }
   }
 
   function initSettingsTabs() {
@@ -2995,17 +3226,29 @@
     applyNotices();
     initSettingsTabs();
     initCustomTheme();
+    applyMatte(loadMatte(), false);
     document.dispatchEvent(new Event('holder:page-init'));
   }
 
   function boot() {
     initPage();
+    var navEl = $('#nav');
+    if (navEl && window.ResizeObserver) {
+      new window.ResizeObserver(function () { moveInk(false); }).observe(navEl);
+    }
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(function () { moveInk(false); });
+    }
     if ((load_(THEME_KEY) || '') === 'seed' && load_(SEED_KEY)) {
       // Пересобираем seed-палитру, чтобы подтянуть новые токены (свечение, тени, scrim).
       applySeed(load_(SEED_KEY), load_(MODE_KEY) || 'dark');
     }
     if ((load_(THEME_KEY) || '') === 'custom') {
       applyCustomTheme(loadCustom(), false);
+    } else if (PRESET_FX[load_(THEME_KEY) || '']) {
+      syncBackgroundFx(PRESET_FX[load_(THEME_KEY) || ''], 0.85, 1, false);
+    } else {
+      syncBackgroundFx('none');
     }
     syncNav(currentPage());
     moveInk(false);
