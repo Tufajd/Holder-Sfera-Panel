@@ -127,7 +127,7 @@ cp .env.example .env
 python3 main.py
 ```
 
-На Linux помогают скрипты: `bash scripts/setup-linux.sh` создаёт окружение и `.env`, `bash scripts/run-panel.sh` запускает панель с проверкой `/healthz`, пример systemd-юнита лежит в `scripts/holder-sfera.service`. Ещё короче: `bash start.sh` (при первом запуске сам создаст окружение). На Windows двойной клик по `start.bat`: создаёт `.venv`, ставит зависимости, копирует `.env.example` в `.env` и запускает панель. Все ассеты интерфейса (включая графики и QR) лежат в `web/static`, CDN не нужен.
+На Linux помогают скрипты: `bash scripts/setup-linux.sh` создаёт окружение и `.env`, `bash scripts/run-panel.sh` запускает панель с проверкой `/healthz`, пример systemd-юнита лежит в `scripts/holder-sfera.service`. Ещё короче: `bash start.sh` (при первом запуске сам создаст окружение). На Windows двойной клик по `start.bat`: создаёт `.venv`, ставит зависимости, при первом запуске копирует `.env.example` в `.env` и просит заполнить обязательные поля; после заполнения запустите `start.bat` ещё раз. **Перед запуском `start.sh` или `start.bat` скопируйте `.env.example` в `.env` и заполните его** — как минимум `HOLDER_PASSWORD`, `TG_API_ID` и `TG_API_HASH` (ключи выдаёт my.telegram.org); без заполненных обязательных полей панель не стартует. Все ассеты интерфейса (включая графики и QR) лежат в `web/static`, CDN не нужен.
 
 Панель печатает адрес и токен входа в консоль. По умолчанию она слушает `127.0.0.1:8081` и доступна только с этого устройства.
 
@@ -288,7 +288,7 @@ cp .env.example .env
 python3 main.py
 ```
 
-On Linux, `bash scripts/setup-linux.sh` creates the virtualenv and `.env`, and `bash scripts/run-panel.sh` starts the panel and waits for `/healthz`. A ready systemd unit is in `scripts/holder-sfera.service`. Or simply run `bash start.sh`, which bootstraps the venv on first launch. On Windows double-click `start.bat`: it creates `.venv`, installs dependencies, copies `.env.example` to `.env` and starts the panel. All UI assets (charts and QR included) live in `web/static`; no CDN is needed.
+On Linux, `bash scripts/setup-linux.sh` creates the virtualenv and `.env`, and `bash scripts/run-panel.sh` starts the panel and waits for `/healthz`. A ready systemd unit is in `scripts/holder-sfera.service`. Or simply run `bash start.sh`, which bootstraps the venv on first launch. On Windows double-click `start.bat`: it creates `.venv`, installs dependencies, copies `.env.example` to `.env` on first run and asks to fill the required fields; after filling them, run `start.bat` again. **Before running `start.sh` or `start.bat`, copy `.env.example` to `.env` and fill it in** — at least `HOLDER_PASSWORD`, `TG_API_ID` and `TG_API_HASH` (get the API keys at my.telegram.org); the panel will not start without the required fields. All UI assets (charts and QR included) live in `web/static`; no CDN is needed.
 
 The panel prints its address and login token to the console. By default it listens on `127.0.0.1:8081` and accepts requests from the local machine only.
 

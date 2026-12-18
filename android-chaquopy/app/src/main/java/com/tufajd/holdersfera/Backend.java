@@ -106,6 +106,38 @@ final class Backend {
         started = false;
     }
 
+    /** Проверить пароль по файлу базы через Python-приложение: missing/empty/ok/mismatch/error: …. */
+    static String verifyVaultPassword(Context context, File dbFile, String password) {
+        if (dbFile == null || !dbFile.isFile()) {
+            return "missing";
+        }
+        try {
+            File appDir = extract(context);
+            if (!Python.isStarted()) {
+                Python.start(new AndroidPlatform(context.getApplicationContext()));
+            }
+            return callVerifyVaultPassword(appDir, dbFile, password);
+        } catch (Throwable e) {
+            Log.w(TAG, "vault password check failed", e);
+            String msg = e.getMessage();
+            return "error: " + (msg == null || msg.trim().isEmpty() ? e.getClass().getSimpleName() : msg);
+        }
+    }
+
+    private static String callVerifyVaultPassword(File appDir, File dbFile, String password) {
+        try {
+            return Python.getInstance()
+                    .getModule("bootstrap")
+                    .callAttr("verify_vault_password", appDir.getAbsolutePath(), dbFile.getAbsolutePath(),
+                            password == null ? "" : password)
+                    .toString();
+        } catch (Throwable e) {
+            Log.w(TAG, "vault password check failed", e);
+            String msg = e.getMessage();
+            return "error: " + (msg == null || msg.trim().isEmpty() ? e.getClass().getSimpleName() : msg);
+        }
+    }
+
     /** Идемпотентный запуск сервера; безопасен при повторных вызовах из службы. */
     static synchronized void ensureStarted(Context context) throws Exception {
         if (started) {
@@ -120,7 +152,7 @@ final class Backend {
         if (!dataRoot.exists() && !dataRoot.mkdirs()) {
             throw new IOException("не удалось создать " + cfg.dataDir);
         }
-        migrateLegacy(dataRoot);
+        migrateEnv(dataRoot);
         File envFile = new File(new File(dataRoot, "Settings"), ".env");
         if (!envFile.isFile()) {
             throw new IOException("нет " + envFile.getAbsolutePath() + " — заполните мастер первого запуска");
@@ -130,6 +162,7 @@ final class Backend {
         }
         Python py = Python.getInstance();
         String secretsJson = "{}";
+        String password = "";
         try {
             Map<String, String> secrets = EnvSetup.INSTANCE.secretsForPython(dataRoot, context.getApplicationContext());
             JSONObject obj = new JSONObject();
@@ -137,9 +170,20 @@ final class Backend {
                 obj.put(entry.getKey(), entry.getValue() == null ? "" : entry.getValue());
             }
             secretsJson = obj.toString();
+            String saved = secrets.get("HOLDER_PASSWORD");
+            password = saved == null ? "" : saved;
         } catch (Exception e) {
             Log.w(TAG, "env secrets unavailable", e);
         }
+        File currentDb = EnvSetup.INSTANCE.activeDatabase(dataRoot);
+        if (currentDb != null) {
+            String check = callVerifyVaultPassword(appDir, currentDb, password);
+            if (!"ok".equals(check) && !"empty".equals(check)) {
+                throw new IOException("не удалось открыть хранилище: пароль в Settings/.env не подходит к "
+                        + currentDb.getAbsolutePath() + " (" + check + ")");
+            }
+        }
+        migrateLegacy(appDir, dataRoot, password);
         py.getModule("bootstrap").callAttr(
                 "start",
                 appDir.getAbsolutePath(),
@@ -152,21 +196,41 @@ final class Backend {
         Log.i(TAG, "backend started on port " + cfg.port);
     }
 
-    /** Одноразовый перенос старой раскладки `/sdcard/holder` в новую Sfera Panel. */
-    private static void migrateLegacy(File dataRoot) {
-        migrateEnv(dataRoot);
+    private static String canonicalPath(File file) {
+        try {
+            return file.getCanonicalPath();
+        } catch (Exception e) {
+            return file.getAbsolutePath();
+        }
+    }
+
+    /**
+     * Перенести старую раскладку: `database/` этого же корня и `/sdcard/holder`.
+     * Чужой/старый `.env` из `/sdcard/holder` не копируется, а база оттуда
+     * переносится только если введённый пароль подходит к её хранилищу —
+     * иначе новая установка создала бы новый `.env` поверх старой базы.
+     */
+    private static void migrateLegacy(File appDir, File dataRoot, String password) throws IOException {
+        migrateLowercaseLayout(dataRoot);
         File legacy = new File(LEGACY_DATA);
-        if (!legacy.isDirectory()) {
+        if (canonicalPath(dataRoot).equals(canonicalPath(legacy))) {
             return;
         }
         File oldDbDir = new File(legacy, "database");
-        if (!oldDbDir.isDirectory()) {
-            return;
-        }
+        File oldDb = new File(oldDbDir, "holder.db");
         File dbDir = new File(dataRoot, "Database");
         File newDb = new File(dbDir, "holder.db");
-        if (newDb.exists()) {
+        if (newDb.exists() || !oldDb.isFile()) {
             return;
+        }
+        if (password == null || password.isEmpty()) {
+            throw new IOException("не удалось открыть хранилище: пустой пароль для старой базы "
+                    + oldDb.getAbsolutePath());
+        }
+        String check = callVerifyVaultPassword(appDir, oldDb, password);
+        if (!"ok".equals(check) && !"empty".equals(check)) {
+            throw new IOException("не удалось открыть хранилище: пароль в Settings/.env не подходит к старой базе "
+                    + oldDb.getAbsolutePath() + " (" + check + ")");
         }
         try {
             dbDir.mkdirs();
@@ -185,30 +249,46 @@ final class Backend {
                     }
                 }
             }
-        } catch (Exception e) {
-            Log.w(TAG, "legacy data migration skipped", e);
+        } catch (IOException e) {
+            throw new IOException("не удалось перенести старую базу " + oldDbDir.getAbsolutePath()
+                    + ": " + e.getMessage(), e);
         }
     }
 
-    /** Перенести `.env` из старого корня данных или `/sdcard/holder` в `Settings/.env`. */
+    /** Старая раскладка с маленькой `database/` внутри того же корня → `Database/`. */
+    private static void migrateLowercaseLayout(File dataRoot) throws IOException {
+        File oldDbDir = new File(dataRoot, "database");
+        File dbDir = new File(dataRoot, "Database");
+        File oldDb = new File(oldDbDir, "holder.db");
+        File newDb = new File(dbDir, "holder.db");
+        if (newDb.exists() || !oldDb.isFile()) {
+            return;
+        }
+        dbDir.mkdirs();
+        copyIfExists(oldDb, newDb);
+        copyIfExists(new File(oldDbDir, "holder.db-wal"), new File(dbDir, "holder.db-wal"));
+        copyIfExists(new File(oldDbDir, "holder.db-shm"), new File(dbDir, "holder.db-shm"));
+        copyDir(new File(oldDbDir, "avatars"), new File(dbDir, "avatars"));
+        copyDir(new File(oldDbDir, "sessions"), new File(dbDir, "sessions"));
+        copyDir(new File(oldDbDir, "backups"), new File(dbDir, "backups"));
+    }
+
+    /** Перенести `.env` из корня данных (старая раскладка того же корня) в `Settings/.env`. */
     private static void migrateEnv(File dataRoot) {
         File envDir = new File(dataRoot, "Settings");
         File envTarget = new File(envDir, ".env");
         if (envTarget.isFile()) {
             return;
         }
-        File[] candidates = { new File(dataRoot, ".env"), new File(LEGACY_DATA, ".env") };
-        for (File src : candidates) {
-            if (!src.isFile()) {
-                continue;
-            }
-            try {
-                envDir.mkdirs();
-                copyIfExists(src, envTarget);
-                return;
-            } catch (Exception e) {
-                Log.w(TAG, "legacy env copy failed", e);
-            }
+        File src = new File(dataRoot, ".env");
+        if (!src.isFile()) {
+            return;
+        }
+        try {
+            envDir.mkdirs();
+            copyIfExists(src, envTarget);
+        } catch (Exception e) {
+            Log.w(TAG, "env copy failed", e);
         }
     }
 

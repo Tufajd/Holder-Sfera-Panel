@@ -60,9 +60,12 @@ class MainActivity : FragmentActivity() {
     private val setupNeeded = mutableStateOf(false)
     private val setupInitial = mutableStateOf<Map<String, String>>(emptyMap())
     private val setupNotice = mutableStateOf<String?>(null)
+    private val setupError = mutableStateOf<String?>(null)
+    private val setupSubmitting = mutableStateOf(false)
     private val unlocked = mutableStateOf(true)
     private var started = false
     private var preparing = false
+    private var checking = false
     private var prompting = false
 
     private val prefs by lazy { getSharedPreferences("holder", MODE_PRIVATE) }
@@ -99,18 +102,13 @@ class MainActivity : FragmentActivity() {
                     root = dataDir(),
                     initial = setupInitial.value,
                     notice = setupNotice.value,
-                    onDone = { values ->
-                        if (EnvSetup.write(File(dataDir()), values, applicationContext)) {
-                            setupNeeded.value = false
-                            setupNotice.value = null
-                            bootError.value = null
-                            startBackend()
-                        } else {
-                            Toast.makeText(
-                                this, "Не удалось записать ${dataDir()}/Settings/.env", Toast.LENGTH_LONG,
-                            ).show()
-                        }
+                    submitError = setupError.value,
+                    submitting = setupSubmitting.value,
+                    onDatabaseReset = {
+                        setupError.value = null
+                        setupNotice.value = null
                     },
+                    onDone = { values -> submitSetup(values) },
                 )
                 !serverReady.value -> SplashScreen(
                     dataDir = dataDir(),
@@ -118,9 +116,11 @@ class MainActivity : FragmentActivity() {
                     error = bootError.value,
                     onGrantStorage = {},
                     onRetry = {
-                        started = false
-                        Backend.reset()
-                        startBackend()
+                        if (!checking) {
+                            started = false
+                            Backend.reset()
+                            prepareAndStart()
+                        }
                     },
                 )
                 else -> HolderApp(ui)
@@ -221,25 +221,125 @@ class MainActivity : FragmentActivity() {
         val noEnv = !envFile.isFile
         val noPassword = !noEnv && EnvSetup.missingPassword(root)
         if (noEnv || broken.isNotEmpty() || noPassword) {
-            setupInitial.value = buildSetupValues(root, envFile)
-            setupNotice.value = when {
-                broken.isNotEmpty() ->
-                    "Секреты в Settings/.env зашифрованы ключом, которого больше нет (после очистки данных " +
-                        "или переустановки приложения). Несекретные поля сохранены — введите секретные заново."
-                noPassword ->
-                    "В Settings/.env не задан пароль хранилища. Заполните обязательные поля — " +
-                        "остальные настройки из файла сохранены."
-                noEnv && EnvSetup.hasDatabase(root) ->
-                    "В $root уже есть база, но Settings/.env отсутствует. Введите пароль этой базы " +
-                        "и ключи Telegram — остальные настройки подставятся по умолчанию."
-                else -> null
-            }
-            setupNeeded.value = true
+            showSetup(
+                root, envFile,
+                when {
+                    broken.isNotEmpty() ->
+                        "Секреты в Settings/.env зашифрованы ключом, которого больше нет (после очистки данных " +
+                            "или переустановки приложения). Несекретные поля сохранены — введите секретные заново."
+                    noPassword ->
+                        "В Settings/.env не задан пароль хранилища. Заполните обязательные поля — " +
+                            "остальные настройки из файла сохранены."
+                    noEnv && (EnvSetup.hasDatabase(root) || EnvSetup.legacyDatabaseExists(root)) ->
+                        "В $root уже есть база, но Settings/.env отсутствует. Введите пароль этой базы " +
+                            "и ключи Telegram — остальные настройки подставятся по умолчанию."
+                    else -> null
+                },
+            )
             return
         }
-        setupNeeded.value = false
-        setupNotice.value = null
-        startBackend()
+        if (checking) return
+        checking = true
+        val password = envPassword(root)
+        Thread({
+            val db = EnvSetup.databaseToVerify(root)
+            val check = if (db != null) {
+                Backend.verifyVaultPassword(applicationContext, db, password)
+            } else {
+                "missing"
+            }
+            runOnUiThread {
+                checking = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                when (check) {
+                    "ok", "empty", "missing" -> {
+                        setupNeeded.value = false
+                        setupNotice.value = null
+                        setupError.value = null
+                        startBackend()
+                    }
+                    "mismatch" -> showSetup(
+                        root, envFile,
+                        "Введите прежний пароль хранилища или сбросьте базу и создайте новую. " +
+                            "Настройки из Settings/.env сохранены.",
+                        "Пароль в Settings/.env не подходит к существующей базе ${db?.absolutePath.orEmpty()}.",
+                    )
+                    else -> showSetup(
+                        root, envFile,
+                        "Проверьте доступ к файлу или сбросьте базу и создайте новую.",
+                        "Не удалось проверить базу ${db?.absolutePath.orEmpty()}: ${check.removePrefix("error: ")}",
+                    )
+                }
+            }
+        }, "holder-vault-check").start()
+    }
+
+    private fun showSetup(
+        root: File,
+        envFile: File,
+        notice: String?,
+        error: String? = null,
+    ) {
+        setupInitial.value = buildSetupValues(root, envFile)
+        setupNotice.value = notice
+        setupError.value = error
+        setupSubmitting.value = false
+        setupNeeded.value = true
+    }
+
+    /** Пароль из `.env` в открытом виде: для проверки по существующей базе. */
+    private fun envPassword(root: File): String {
+        val raw = EnvSetup.parse(EnvSetup.envFile(root))["HOLDER_PASSWORD"].orEmpty().trim()
+        if (raw.isEmpty()) return ""
+        return if (Secrets.isEncrypted(raw)) Secrets.decrypt(applicationContext, raw).orEmpty() else raw
+    }
+
+    /** Проверить пароль по базе, записать `.env` и только тогда запускать сервер. */
+    private fun submitSetup(values: Map<String, String>) {
+        if (setupSubmitting.value) return
+        setupSubmitting.value = true
+        setupError.value = null
+        val root = File(dataDir())
+        val password = values["HOLDER_PASSWORD"].orEmpty().trim()
+        Thread({
+            val db = EnvSetup.databaseToVerify(root)
+            val check = if (db != null) {
+                Backend.verifyVaultPassword(applicationContext, db, password)
+            } else {
+                "missing"
+            }
+            var error: String? = null
+            var written = false
+            when (check) {
+                "ok", "empty", "missing" -> {
+                    written = EnvSetup.write(root, values, applicationContext)
+                    if (!written) {
+                        error = "Не удалось записать ${EnvSetup.envFile(root).absolutePath}"
+                    }
+                }
+                "mismatch" -> error =
+                    "Пароль не подходит к существующей базе ${db?.absolutePath.orEmpty()}. " +
+                        "Введите прежний пароль хранилища или сбросьте базу."
+                else -> error =
+                    "Не удалось проверить базу ${db?.absolutePath.orEmpty()}: ${check.removePrefix("error: ")}. " +
+                        "Проверьте доступ к файлу или сбросьте базу."
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                setupSubmitting.value = false
+                if (written) {
+                    setupNeeded.value = false
+                    setupNotice.value = null
+                    setupError.value = null
+                    bootError.value = null
+                    started = false
+                    Backend.reset()
+                    startBackend()
+                } else {
+                    setupError.value = error ?: "Не удалось сохранить настройки"
+                }
+            }
+        }, "holder-setup-submit").start()
     }
 
     /** Значения для мастера: служебные пути APK, затем существующий `.env` с расшифрованными секретами. */
@@ -303,9 +403,9 @@ class MainActivity : FragmentActivity() {
         if (started) return
         started = true
         bootError.value = null
-        HolderService.start(this)
         val bootFile = File(dataDir(), ".runtime/logs/boot-error.txt")
         bootFile.delete()
+        HolderService.start(this)
         Thread({
             var bootText = ""
             try {
@@ -336,22 +436,54 @@ class MainActivity : FragmentActivity() {
                         serverReady.value = true
                     } else {
                         started = false
-                        bootError.value = if (bootText.isNotBlank()) {
+                        Backend.reset()
+                        val text = if (bootText.isNotBlank()) {
                             bootText.takeLast(700)
                         } else {
                             "Сервер не ответил за 60 секунд. Проверьте ${dataDir()}/Settings/.env и логи (logcat: HolderSfera)."
+                        }
+                        if (isVaultBootError(bootText)) {
+                            showVaultSetupError()
+                        } else {
+                            bootError.value = text
                         }
                     }
                 }
             } catch (t: Throwable) {
                 Log.e("HolderSfera", "start failed", t)
+                val message = t.message ?: t.javaClass.simpleName
                 runOnUiThread {
                     started = false
-                    bootError.value = "Ошибка запуска: ${t.message ?: t.javaClass.simpleName}"
+                    Backend.reset()
+                    if (isVaultBootError(message)) {
+                        showVaultSetupError()
+                    } else {
+                        bootError.value = "Ошибка запуска: $message"
+                    }
                 }
             }
         }, "holder-start").start()
     }
+
+    /** Вернуть мастер первого запуска при отказе хранилища (код 3), а не крутить повтор. */
+    private fun showVaultSetupError() {
+        val root = File(dataDir())
+        showSetup(
+            root, EnvSetup.envFile(root),
+            "Введите прежний пароль хранилища или сбросьте базу и создайте новую. " +
+                "Настройки из Settings/.env сохранены.",
+            "Сервер остановлен: не удалось открыть хранилище. Проверьте пароль в Settings/.env " +
+                "или сбросьте базу и создайте новую.",
+        )
+        bootError.value = null
+    }
+
+    /** Код 3 ядра: неверный пароль хранилища или повреждённая база. */
+    private fun isVaultBootError(text: String): Boolean =
+        text.contains("код выхода 3") ||
+            text.contains("не удалось открыть хранилище") ||
+            text.contains("неверный пароль хранилища") ||
+            text.contains("VaultError")
 
     private fun handleIncoming(intent: Intent?) {
         if (intent == null) return

@@ -53,6 +53,73 @@ def layout_paths(root: str) -> dict[str, Path]:
     }
 
 
+def verify_vault_password(app_dir: str, db_path: str, password: str) -> str:
+    """Проверить пароль по существующей базе до записи `Settings/.env`.
+
+    Returns:
+        ``missing`` — базы нет; ``empty`` — база без соли/verifier (будет
+        создана заново); ``ok`` — пароль подходит; ``mismatch`` — не подходит;
+        ``error: …`` — не удалось прочитать базу.
+    """
+    path = Path(db_path)
+    if not path.is_file():
+        return "missing"
+    if app_dir and app_dir not in sys.path:
+        sys.path.insert(0, app_dir)
+    import sqlite3
+
+    conn = None
+    try:
+        conn = sqlite3.connect(str(path), timeout=2.0)
+        conn.row_factory = sqlite3.Row
+
+        def setting(key: str) -> str:
+            row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+            return str(row["value"]) if row and row["value"] is not None else ""
+
+        salt_hex = setting("vault.salt").strip()
+        if not salt_hex:
+            return "empty"
+
+        def number(key: str, default: int) -> int:
+            raw = setting(key).strip()
+            try:
+                return int(raw) if raw else default
+            except ValueError:
+                return default
+
+        from core.crypto import Vault
+
+        try:
+            salt = bytes.fromhex(salt_hex)
+            vault = Vault.from_password(
+                password, salt,
+                n=number("vault.scrypt_n", 32768),
+                r=number("vault.scrypt_r", 8),
+                p=number("vault.scrypt_p", 1),
+            )
+        except Exception:
+            return "mismatch"
+
+        verifier_hex = setting("vault.verifier").strip()
+        if not verifier_hex:
+            return "ok"
+        try:
+            verifier = bytes.fromhex(verifier_hex)
+        except ValueError:
+            return "error: damaged verifier"
+        return "ok" if vault.check_verifier(verifier) else "mismatch"
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc).lower():
+            return "empty"
+        return f"error: {exc}"
+    except Exception as exc:
+        return f"error: {exc}"
+    finally:
+        if conn is not None:
+            conn.close()
+
+
 def _prepare_layout(root: str) -> dict[str, Path]:
     paths = layout_paths(root)
     for key, path in paths.items():

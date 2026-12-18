@@ -258,8 +258,42 @@ object EnvSetup {
         ),
     )
 
+    private const val LEGACY_ROOT = "/sdcard/holder"
+
     /** Путь к каноническому `.env`: `<dataRoot>/Settings/.env`. */
     fun envFile(root: File): File = File(File(root, "Settings"), ".env")
+
+    private fun canonicalPath(file: File): String = try {
+        file.canonicalPath
+    } catch (_: Exception) {
+        file.absolutePath
+    }
+
+    /** База этого корня: основной `Database/holder.db` или старая `database/holder.db`. */
+    fun activeDatabase(root: File): File? {
+        val primary = File(File(root, "Database"), "holder.db")
+        if (primary.isFile) return primary
+        val lower = File(File(root, "database"), "holder.db")
+        if (lower.isFile) return lower
+        return null
+    }
+
+    /** Старая база в `/sdcard/holder/database/holder.db` (для другого корня). */
+    fun legacyDatabase(root: File): File? {
+        val legacy = File(LEGACY_ROOT)
+        if (canonicalPath(root) == canonicalPath(legacy)) return null
+        val db = File(File(legacy, "database"), "holder.db")
+        return db.takeIf { it.isFile }
+    }
+
+    fun legacyDatabaseExists(root: File): Boolean = legacyDatabase(root) != null
+
+    /** Базу, пароль которой нужно проверить до записи `.env` и запуска: своя, затем старая. */
+    fun databaseToVerify(root: File): File? = activeDatabase(root) ?: legacyDatabase(root)
+
+    /** При существующей базе (своей или старой) пароль может быть прежней длины. */
+    fun legacyPasswordAllowed(root: File): Boolean =
+        activeDatabase(root) != null || legacyDatabaseExists(root)
 
     /** Случайный пароль хранилища: 36 hex-символов (18 байт из SecureRandom). */
     fun generatePassword(): String {
@@ -289,7 +323,6 @@ object EnvSetup {
         }
         add(current)
         add(File(Storage.DEFAULT_ROOT))
-        add(File("/sdcard/holder"))
         val ext = try {
             Environment.getExternalStorageDirectory()
         } catch (_: Exception) {
@@ -306,15 +339,6 @@ object EnvSetup {
                 if (!a.isDirectory || a.name.startsWith(".") || a.name == "Android") continue
                 val hit1 = a.name.equals("Sfera Panel", ignoreCase = true) || hasHolderFiles(a)
                 if (hit1) add(a)
-                val level2 = try {
-                    a.listFiles()
-                } catch (_: Exception) {
-                    null
-                } ?: continue
-                for (b in level2) {
-                    if (!b.isDirectory || b.name.startsWith(".")) continue
-                    if (b.name.equals("Sfera Panel", ignoreCase = true) || hasHolderFiles(b)) add(b)
-                }
             }
         }
         val valid = candidates.filter { looksLikeHolderRoot(it) }
@@ -336,13 +360,11 @@ object EnvSetup {
     }
 
     private fun hasHolderFiles(dir: File): Boolean =
-        File(File(dir, "Settings"), ".env").isFile ||
-            File(dir, ".env").isFile ||
-            File(File(dir, "Database"), "holder.db").isFile
+        envFile(dir).isFile || activeDatabase(dir) != null
 
-    private fun rootStamp(dir: File): Long = listOf(
+    private fun rootStamp(dir: File): Long = listOfNotNull(
         dir,
-        File(File(dir, "Database"), "holder.db"),
+        activeDatabase(dir),
         envFile(dir),
     ).maxOfOrNull { it.lastModified() } ?: 0L
 
@@ -355,10 +377,10 @@ object EnvSetup {
         val rootEnvExists = rootEnv.isFile
         if (envExists && !isOurEnv(env)) return false
         if (rootEnvExists && !isOurEnv(rootEnv)) return false
-        val db = File(File(dir, "Database"), "holder.db").isFile
+        val db = activeDatabase(dir) != null
         val keyDirs = listOf("Database", "Settings", "Files", ".runtime")
             .count { File(dir, it).isDirectory }
-        if (envExists || rootEnvExists || db) return true
+        if (envExists || db) return true
         return keyDirs >= 2
     }
 
@@ -394,18 +416,16 @@ object EnvSetup {
         return parse(file)["HOLDER_PASSWORD"].orEmpty().trim().isEmpty()
     }
 
-    /** Перенести старый `.env` из корня данных или `/sdcard/holder` в `Settings/.env`. */
+    /** Перенести `.env` из корня данных (старая раскладка того же корня) в `Settings/.env`. */
     fun migrate(root: File) {
         val target = envFile(root)
         if (target.isFile) return
-        for (src in listOf(File(root, ".env"), File("/sdcard/holder/.env"))) {
-            if (!src.isFile) continue
-            try {
-                target.parentFile?.mkdirs()
-                src.copyTo(target, overwrite = false)
-                return
-            } catch (_: Exception) {
-            }
+        val src = File(root, ".env")
+        if (!src.isFile) return
+        try {
+            target.parentFile?.mkdirs()
+            src.copyTo(target, overwrite = false)
+        } catch (_: Exception) {
         }
     }
 
@@ -651,13 +671,34 @@ object EnvSetup {
         FIELDS.filter { it.required }.all { error(it, values[it.key] ?: "", values) == null }
 
     /** Есть ли уже база в корне: тогда пароль может быть прежним, не обязательно 36 символов. */
-    fun hasDatabase(root: File): Boolean =
-        File(File(root, "Database"), "holder.db").isFile
+    fun hasDatabase(root: File): Boolean = activeDatabase(root) != null
+
+    /** Удалить базу и связанные с ней данные при сбросе из мастера. */
+    fun resetDatabase(root: File): Boolean {
+        var ok = true
+        val dirs = LinkedHashSet<File>()
+        dirs.add(File(root, "Database"))
+        dirs.add(File(root, "database"))
+        dirs.add(File(File(LEGACY_ROOT), "database"))
+        for (dir in dirs) {
+            if (dir.exists() && !deleteRecursive(dir)) ok = false
+        }
+        val legacyEnv = File(LEGACY_ROOT, ".env")
+        if (legacyEnv.isFile && !legacyEnv.delete()) ok = false
+        return ok
+    }
+
+    private fun deleteRecursive(node: File): Boolean {
+        if (node.isDirectory) {
+            node.listFiles()?.forEach { kid -> if (!deleteRecursive(kid)) return false }
+        }
+        return !node.exists() || node.delete()
+    }
 
     /** Записать полный `.env` в `Settings/.env`; пустые необязательные поля остаются `KEY=`.
      *  Секретные поля при наличии контекста шифруются ключом Android Keystore. */
     fun write(root: File, values: Map<String, String>, context: Context? = null): Boolean {
-        if (errors(values, legacyPassword = hasDatabase(root)).isNotEmpty()) return false
+        if (errors(values, legacyPassword = legacyPasswordAllowed(root)).isNotEmpty()) return false
         val target = envFile(root)
         return try {
             target.parentFile?.mkdirs()
