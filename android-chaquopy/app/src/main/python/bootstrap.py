@@ -114,7 +114,7 @@ def start(app_dir: str, data_root: str, home_dir: str, port: int = PORT_DEFAULT,
         try:
             code = holder_main.main()
             if code not in (0, None):
-                _record_boot_error(boot_error, f"Ядро завершилось с кодом {code}")
+                _record_exit_code(boot_error, code)
         except BaseException:
             import traceback
             traceback.print_exc()
@@ -124,8 +124,31 @@ def start(app_dir: str, data_root: str, home_dir: str, port: int = PORT_DEFAULT,
     return "started"
 
 
+_EXIT_HINTS = {
+    2: "ошибка конфигурации или зависимостей",
+    3: "не удалось открыть хранилище",
+    4: "панель уже запущена",
+    5: "порт занят",
+}
+
+
 def _record_boot_error(path: Path, text: str) -> None:
     try:
         path.write_text(text[-2000:], encoding="utf-8")
     except OSError:
         pass
+
+
+def _record_exit_code(path: Path, code: int) -> None:
+    """Дописать код выхода к причине, которую main уже записал в boot-error.txt."""
+    hint = _EXIT_HINTS.get(code, "неизвестная ошибка")
+    line = f"код выхода {code}: {hint}"
+    try:
+        if path.is_file():
+            previous = path.read_text(encoding="utf-8").strip()
+            if previous:
+                path.write_text(f"{previous}\n({line})"[-2000:], encoding="utf-8")
+                return
+    except OSError:
+        pass
+    _record_boot_error(path, f"Ядро завершилось с кодом {code} ({hint})")

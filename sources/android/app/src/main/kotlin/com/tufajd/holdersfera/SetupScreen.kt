@@ -40,7 +40,12 @@ import androidx.compose.ui.unit.sp
 
 /** Мастер первого запуска: заполнение `Settings/.env` до старта встроенного сервера. */
 @Composable
-fun SetupWizard(root: String, initial: Map<String, String>, onDone: (Map<String, String>) -> Unit) {
+fun SetupWizard(
+    root: String,
+    initial: Map<String, String>,
+    notice: String? = null,
+    onDone: (Map<String, String>) -> Unit,
+) {
     val p = Pal()
     val values = remember {
         mutableStateMapOf<String, String>().apply {
@@ -87,6 +92,10 @@ fun SetupWizard(root: String, initial: Map<String, String>, onDone: (Map<String,
                     "$root/Settings/.env", color = p.muted, fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                 )
+            }
+            if (!notice.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                NoticeBox(notice, "warn")
             }
             if (attempted && errors.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))

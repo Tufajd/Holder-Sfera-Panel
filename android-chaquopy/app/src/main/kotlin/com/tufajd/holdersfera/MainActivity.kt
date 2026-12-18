@@ -59,6 +59,7 @@ class MainActivity : FragmentActivity() {
     private val needsStorage = mutableStateOf(false)
     private val setupNeeded = mutableStateOf(false)
     private val setupInitial = mutableStateOf<Map<String, String>>(emptyMap())
+    private val setupNotice = mutableStateOf<String?>(null)
     private val unlocked = mutableStateOf(true)
     private var started = false
     private var prompting = false
@@ -96,9 +97,11 @@ class MainActivity : FragmentActivity() {
                 setupNeeded.value -> SetupWizard(
                     root = dataDir(),
                     initial = setupInitial.value,
+                    notice = setupNotice.value,
                     onDone = { values ->
                         if (EnvSetup.write(File(dataDir()), values, applicationContext)) {
                             setupNeeded.value = false
+                            setupNotice.value = null
                             bootError.value = null
                             startBackend()
                         } else {
@@ -115,6 +118,7 @@ class MainActivity : FragmentActivity() {
                     onGrantStorage = {},
                     onRetry = {
                         started = false
+                        Backend.reset()
                         startBackend()
                     },
                 )
@@ -190,13 +194,42 @@ class MainActivity : FragmentActivity() {
         if (started || serverReady.value) return
         val root = File(dataDir())
         EnvSetup.migrate(root)
-        if (!EnvSetup.envFile(root).isFile) {
-            setupInitial.value = defaultEnvValues(root)
+        val envFile = EnvSetup.envFile(root)
+        val broken = EnvSetup.unreadableSecrets(root, applicationContext)
+        val noEnv = !envFile.isFile
+        val noPassword = !noEnv && EnvSetup.missingPassword(root)
+        if (noEnv || broken.isNotEmpty() || noPassword) {
+            setupInitial.value = buildSetupValues(root, envFile)
+            setupNotice.value = when {
+                broken.isNotEmpty() ->
+                    "Секреты в Settings/.env зашифрованы ключом, которого больше нет (после очистки данных " +
+                        "или переустановки приложения). Несекретные поля сохранены — введите секретные заново."
+                noPassword ->
+                    "В Settings/.env не задан пароль хранилища. Заполните обязательные поля — " +
+                        "остальные настройки из файла сохранены."
+                else -> null
+            }
             setupNeeded.value = true
             return
         }
         setupNeeded.value = false
+        setupNotice.value = null
         startBackend()
+    }
+
+    /** Значения для мастера: служебные пути APK, затем существующий `.env` с расшифрованными секретами. */
+    private fun buildSetupValues(root: File, envFile: File): Map<String, String> {
+        val merged = LinkedHashMap<String, String>(defaultEnvValues(root))
+        if (envFile.isFile) {
+            merged.putAll(EnvSetup.parse(envFile))
+        }
+        for (key in EnvSetup.SECRET_KEYS) {
+            val raw = merged[key]?.trim().orEmpty()
+            if (raw.isEmpty() || !Secrets.isEncrypted(raw)) continue
+            val plain = Secrets.decrypt(applicationContext, raw)
+            if (plain != null) merged[key] = plain else merged.remove(key)
+        }
+        return merged
     }
 
     /** Значения по умолчанию для мастера: служебные пути и параметры APK уже заполнены. */

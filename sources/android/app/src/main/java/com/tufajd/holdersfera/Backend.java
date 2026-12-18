@@ -101,6 +101,11 @@ final class Backend {
         return dir;
     }
 
+    /** Сбросить признак запуска: прошлый поток ядра завершился, можно поднимать заново. */
+    static synchronized void reset() {
+        started = false;
+    }
+
     /** Идемпотентный запуск сервера; безопасен при повторных вызовах из службы. */
     static synchronized void ensureStarted(Context context) throws Exception {
         if (started) {

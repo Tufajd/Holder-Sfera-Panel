@@ -49,13 +49,15 @@ object EnvSetup {
         ),
         EnvField(
             "TG_API_ID", "Telegram API ID",
-            "my.telegram.org → API development tools → App api_id. Только цифры.",
-            SECTION_REQUIRED, required = true, numeric = true, placeholder = "12345678",
+            "my.telegram.org → API development tools → App api_id. Нужен именно свой ключ из личного кабинета, " +
+                "число без пробелов (например 12345678). Случайные цифры Telegram отклонит при первом входе.",
+            SECTION_REQUIRED, required = true, numeric = true, placeholder = "например 12345678",
         ),
         EnvField(
             "TG_API_HASH", "Telegram API Hash",
-            "Там же: ровно 32 hex-символа (0-9, a-f).",
-            SECTION_REQUIRED, required = true, placeholder = "0123456789abcdef0123456789abcdef",
+            "Там же: App api_hash, ровно 32 hex-символа (0-9, a-f). Случайная строка не подойдёт — " +
+                "ключ выдаёт my.telegram.org.",
+            SECTION_REQUIRED, required = true, placeholder = "например 0123456789abcdef0123456789abcdef",
         ),
 
         EnvField(
@@ -255,6 +257,24 @@ object EnvSetup {
     /** Путь к каноническому `.env`: `<dataRoot>/Settings/.env`. */
     fun envFile(root: File): File = File(File(root, "Settings"), ".env")
 
+    /** Секреты в `Settings/.env`, которые не расшифровать: ключ Keystore утерян после очистки данных. */
+    fun unreadableSecrets(root: File, context: Context): List<String> {
+        val file = envFile(root)
+        if (!file.isFile) return emptyList()
+        val values = parse(file)
+        return SECRET_KEYS.filter { key ->
+            val raw = values[key]?.trim().orEmpty()
+            raw.isNotEmpty() && Secrets.isEncrypted(raw) && Secrets.decrypt(context, raw) == null
+        }
+    }
+
+    /** Пароль хранилища пуст или отсутствует в существующем `.env` (например, файл остался от старой версии). */
+    fun missingPassword(root: File): Boolean {
+        val file = envFile(root)
+        if (!file.isFile) return true
+        return parse(file)["HOLDER_PASSWORD"].orEmpty().trim().isEmpty()
+    }
+
     /** Перенести старый `.env` из корня данных или `/sdcard/holder` в `Settings/.env`. */
     fun migrate(root: File) {
         val target = envFile(root)
@@ -322,8 +342,18 @@ object EnvSetup {
             field.max?.let { if (number > it) return "Не больше $it" }
         }
         return when (field.key) {
-            "TG_API_ID" -> if (value.toLongOrNull()?.let { it > 0 } != true) "Только цифры, например 12345678" else null
-            "TG_API_HASH" -> if (!Regex("^[0-9a-fA-F]{32}$").matches(value)) "Нужно 32 hex-символа (0-9, a-f)" else null
+            "TG_API_ID" -> when {
+                value.toLongOrNull()?.let { it > 0 } != true -> "Только цифры, например 12345678"
+                value == "12345678" -> "Это пример из подсказки — вставьте свой App api_id из my.telegram.org"
+                else -> null
+            }
+            "TG_API_HASH" -> when {
+                !Regex("^[0-9a-fA-F]{32}$").matches(value) ->
+                    "Нужно 32 hex-символа (0-9, a-f) — App api_hash из my.telegram.org"
+                lower == "0123456789abcdef0123456789abcdef" ->
+                    "Это пример из подсказки — вставьте свой App api_hash из my.telegram.org"
+                else -> null
+            }
             "HOLDER_HOST" -> hostError(value, values)
             "HOLDER_SOCKS5" -> socks5Error(value)
             "HOLDER_MT_PROXY_URL" -> mtProxyError(value)
