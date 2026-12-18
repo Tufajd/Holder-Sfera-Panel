@@ -1,6 +1,8 @@
 # Сборка и запуск одним файлом
 
-## Монолит holder.py (Termux, Linux, macOS, Windows)
+English version: [BUILD.en.md](BUILD.en.md).
+
+## Монолит holder.py (Termux, Linux, Windows)
     python tools/build_monolith.py          # получится holder.py
     python holder.py                        # запуск
     python holder.py --check                # проверка зависимостей

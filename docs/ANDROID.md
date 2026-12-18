@@ -1,5 +1,7 @@
 # Android-приложение «Holder Sfera» (нативное, Jetpack Compose)
 
+English version: [ANDROID.en.md](ANDROID.en.md).
+
 Одно приложение `com.tufajd.holdersfera`: внутри APK живёт Python-бэкенд (Chaquopy 17.2,
 Python 3.13, `arm64-v8a`) и нативный интерфейс на Jetpack Compose. Веб-панель в приложении
 не используется — она осталась для компьютера/Termux.

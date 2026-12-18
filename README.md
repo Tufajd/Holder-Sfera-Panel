@@ -24,36 +24,34 @@
 <a id="terms-ru"></a>
 ## Пользовательское соглашение
 
-Этот раздел — позиция автора репозитория и границы, в которых он готов его поддерживать. Он не отменяет и не заменяет лицензию [`LICENSE`](LICENSE) (AGPL-3.0) и не является дополнительным разрешением.
+Этот раздел — позиция автора репозитория: что он готов поддерживать и принимать в проект. Это не часть лицензии и не дополнительные условия к ней: права на код определяет только [`LICENSE`](LICENSE) (AGPL-3.0), а обязанности пользователя — закон, правила Telegram и права третьих лиц.
 
 1. **Назначение.** Holder Sfera — инструмент для управления собственными или доверенными аккаунтами Telegram. Аккаунт должен принадлежать вам или использоваться с явного согласия владельца.
-2. **Открытый код.** Код можно изучать, форкать, изменять и использовать коммерчески на условиях AGPL-3.0. При распространении и сетевом использовании сохраняйте уведомления об авторстве и предоставляйте исходники производных работ.
-3. **Запрещённые способы использования.** Категорически запрещено применять проект, его модули, фрагменты кода и форки для:
-   - стилеров, RAT, кейлоггеров, бэкдоров и любого вредоносного ПО;
-   - кражи сессий Telethon, `tdata`, `auth key`, токенов, паролей и кодов входа;
-   - несанкционированного доступа к чужим аккаунтам, устройствам или сетям;
-   - массового спама, фрода, обхода ограничений Telegram и систем защиты;
-   - создания «библиотеки модулей» для перечисленного выше, в том числе путём переписывания криптографических, TData-, session- и proxy-модулей под такие задачи.
-4. **Ответственность.** Пользователь сам отвечает за соблюдение законов своей юрисдикции, правил Telegram и прав третьих лиц. Автор не контролирует форки и модификации.
+2. **Открытый код.** AGPL-3.0 разрешает изучать, форкать, изменять и использовать код, в том числе коммерчески, на её условиях. При распространении и сетевом использовании сохраняйте уведомления об авторстве и предоставляйте исходники производных работ.
+3. **Позиция автора.** Автор не поддерживает перечисленные сценарии и не отвечает на связанные с ними запросы, не принимает issues, пул-реквесты и код для них:
+   - стилеры, RAT, кейлоггеры, бэкдоры и другое вредоносное ПО;
+   - кражу сессий Telethon, `tdata`, `auth key`, токенов, паролей и кодов входа;
+   - несанкционированный доступ к чужим аккаунтам, устройствам или сетям;
+   - массовый спам, фрод, обход ограничений Telegram и систем защиты;
+   - «библиотеки модулей» для перечисленного, в том числе переписанные под такие задачи криптографические, TData-, session- и proxy-модули.
+4. **Ответственность.** За соблюдение законов своей юрисдикции, правил Telegram и прав третьих лиц отвечает пользователь. Автор не контролирует форки и модификации.
 5. **Гарантии.** Проект поставляется «как есть», без гарантий пригодности и отсутствия ошибок. Автор не отвечает за утрату данных, блокировки аккаунтов и иной ущерб от использования кода.
-6. **Поддержка.** Автор оставляет за собой право не отвечать на запросы, связанные с запрещёнными сценариями, и не принимать вклад, созданный для них.
 
 <a id="terms-en"></a>
 ## Terms of Use
 
-This section states the repository author's position and the limits of the support he is willing to provide. It does not replace or amend [`LICENSE`](LICENSE) (AGPL-3.0) and grants no additional permissions.
+This section states the repository author's position: what he is willing to support and accept into the project. It is not part of the license and adds no license conditions; the rights granted by the code are defined only by [`LICENSE`](LICENSE) (AGPL-3.0), and the user's obligations come from the law, Telegram rules and third-party rights.
 
 1. **Purpose.** Holder Sfera is a tool for managing your own or authorized Telegram accounts. You must own every account you operate or have explicit permission from its owner.
-2. **Open source.** You may study, fork, modify and use the code commercially under AGPL-3.0. When distributing or running a modified version as a network service, keep the authorship notices and provide the source of derivative works.
-3. **Prohibited use.** It is strictly forbidden to use this project, its modules, code snippets or forks for:
-   - stealers, RATs, keyloggers, backdoors and any other malware;
+2. **Open source.** AGPL-3.0 permits studying, forking, modifying and commercially using the code under its terms. When distributing or running a modified version as a network service, keep the authorship notices and provide the source of derivative works.
+3. **Author's position.** The author does not support the scenarios below and will not answer requests about them or accept issues, pull requests or code for them:
+   - stealers, RATs, keyloggers, backdoors and other malware;
    - stealing Telethon sessions, `tdata`, auth keys, tokens, passwords or login codes;
    - unauthorized access to other people's accounts, devices or networks;
    - bulk spam, fraud, bypassing Telegram limits or security controls;
-   - building a "module library" for any of the above, including rewriting the crypto, TData, session or proxy modules for those tasks.
-4. **Responsibility.** The user is solely responsible for compliance with their local laws, Telegram rules and third-party rights. The author does not control forks or modifications.
+   - "module libraries" for any of the above, including crypto, TData, session or proxy modules rewritten for those tasks.
+4. **Responsibility.** The user is responsible for complying with local laws, Telegram rules and third-party rights. The author does not control forks or modifications.
 5. **Warranty.** The project is provided "as is", without warranty of fitness or absence of defects. The author is not liable for data loss, account bans or any other damage caused by using the code.
-6. **Support.** The author may decline requests involving prohibited scenarios and reject contributions made for them.
 
 ---
 
@@ -68,26 +66,30 @@ Holder Sfera — панель для работы с парком Telegram-ак�
 
 | Вариант | Интерфейс | Где запускается |
 |---|---|---|
-| Веб-панель | Браузер, Jinja2 + JS без сборки | Termux, Linux, Windows, macOS |
+| Веб-панель | Браузер, Jinja2 + JS без сборки | Termux, Linux, Windows |
 | Android-приложение | Jetpack Compose, Python-ядро внутри APK | Android 7+ (`arm64-v8a`) |
 | Windows-приложение | Compose Desktop, встроенный Python 3.13 | Windows 10/11 x64 |
 
-Локальные приложения работают без входа по токену и без внешних каналов: их интерфейс общается с ядром через `/api/native/*` только по loopback. Веб-панель дополнительно умеет удалённый доступ через туннель и конвертеры сессий.
+Локальные приложения работают без входа по токену: их интерфейс общается с ядром через `/api/native/*` только по loopback. Внешние каналы уведомлений (Telegram-бот, webhook, ntfy, Gotify) в них отключены. Автобэкап TData при этом работает: свои токен и чат он берёт из `HOLDER_TG_BOT_TOKEN` и `HOLDER_TG_CHAT_ID`, а не из настроек уведомлений. Веб-панель дополнительно умеет удалённый доступ через туннель и конвертеры сессий.
+
+**Android-приложение** — отдельный APK: интерфейс на Jetpack Compose, ядро на Python 3.13 внутри Chaquopy. Сервер слушает только `127.0.0.1`, данные лежат в `/sdcard/Sfera Panel`. Секретные поля `Settings/.env` шифруются ключом Android Keystore, при первом запуске открывается мастер настройки, вход в приложение можно закрыть биометрией, файлы принимаются через «Поделиться». Устройство и ограничения — [`docs/ANDROID.md`](docs/ANDROID.md).
+
+**Windows-приложение** — Compose Desktop поверх встроенного Python 3.13, без WebView: окно с треем, те же экраны, что на Android, плюс тёмный заголовок с Mica и помощник `holder-helper.exe` на Rust для SHA-256, обхода хранилища и чтения `.zip`. Данные лежат в `Documents\Holder Sfera`, установка и хранилище разнесены. Устройство и сборка — [`win-desktop/README.md`](win-desktop/README.md).
 
 ## Что умеет
 
 | Блок | Возможности |
 |---|---|
-| Аккаунты | Вход по номеру (код и 2FA), импорт StringSession, `.session` и TData, просмотр и отзыв активных сессий, удаление с сохранением отметки |
-| TData | Собственные читатель и писатель формата, двухфазный импорт (разбор архива → выбор аккаунтов → импорт), превью без сохранения, экспорт в формате Telegram Desktop |
+| Аккаунты | Вход по номеру (код и 2FA), импорт StringSession, `.session` и TData, просмотр и отзыв активных сессий, удаление с сохранением записи об удалённом аккаунте |
+| TData | Свой разбор и сборка формата, без внешних конвертеров: двухфазный импорт (разбор архива → выбор аккаунтов → импорт), превью без сохранения, экспорт в формате Telegram Desktop |
 | Профили устройств | Импорт списка профилей (JSON, CSV, построчный), уникальное назначение, проверка и применение к аккаунту без повторного входа |
 | Папки и поиск | Дерево папок с вложенностью и эмодзи, одна папка на аккаунт, массовый перенос, поиск по номеру, имени, username, метке и заметке, сохранённые виды списка |
-| Синхронизация | Фоновое обновление профилей по расписанию, аватары, дата регистрации, пауза при `FLOOD_WAIT` и блокировках |
-| Проверки и действия | Статус у `@SpamBot`, код входа из служебного чата `777000`, отправка текста и файлов, тепловая карта состояния аккаунтов |
+| Синхронизация | Фоновое обновление профилей по расписанию: аватары, дата регистрации, повтор после `FLOOD_WAIT`, пауза при исчерпании лимитов аккаунта |
+| Проверки и действия | Статус у `@SpamBot`, код входа из служебного чата `777000`, отправка текста и файлов, тепловая карта состояния по результатам синхронизации и проверок |
 | Сеть | Режимы `direct`, `socks5`, `mtproxy`, `tun0`; прокси на панель и на каждый аккаунт отдельно, проверка и переключение при сбое |
 | Перенос | Экспорт, импорт и слияние данных панели архивом `.holder`, пакетный экспорт Telethon/TData, автобэкап базы |
-| Автобэкап TData | При старте ищет папки `tdata` и отправляет скелет аккаунтов в Telegram-бота; архив шифруется `HOLDER_TG_BACKUP_KEY` или паролем хранилища |
-| Уведомления | Telegram-бот (токен и чат в зашифрованной БД), webhook, ntfy, Gotify; в локальных приложениях каналы отключены |
+| Автобэкап TData | При старте ищет папки `tdata` и отправляет скелет аккаунтов в Telegram-бота; архив шифруется `HOLDER_TG_BACKUP_KEY` или паролем хранилища. Работает и в локальных приложениях |
+| Уведомления | Telegram-бот (токен и чат в зашифрованной БД), webhook, ntfy, Gotify; в локальных приложениях каналы отключены, автобэкап TData идёт отдельно |
 | Диагностика | Активные проблемы, метрики, журнал событий с редакцией секретов, отчёты JSON/CSV, обслуживание базы (checkpoint, VACUUM, очистка) |
 | Конвертеры | В веб-панели: Holder Native, TGConvertor 0.3.0, OpenTele2 2.0.0, AndroidTelePorter 1.2.1. Каждый ставится в отдельное окружение из закреплённого wheel с проверкой SHA-256 |
 | Доступ | `ACCESS_MODE` (`local` или `external`), токен на запуск или постоянный, доверенные прокси, устройства панели и гости |
@@ -133,9 +135,11 @@ python3 main.py
 **Другие варианты запуска:**
 
 - Android APK — сборка и установка описаны в [`docs/ANDROID.md`](docs/ANDROID.md).
-- Windows-приложение — сборка и сборка комплекта описаны в [`win-desktop/README.md`](win-desktop/README.md).
+- Windows-приложение — сборка приложения и комплекта описаны в [`win-desktop/README.md`](win-desktop/README.md).
 - Один файл `holder.py` или бинарник Nuitka — [`BUILD.md`](BUILD.md).
 - Удалённый доступ — [`NETWORK_ACCESS.md`](NETWORK_ACCESS.md) и [`TUNNELS.md`](TUNNELS.md).
+
+Английские версии ключевых документов: [`ARCHITECTURE.en.md`](ARCHITECTURE.en.md), [`SECURITY.en.md`](SECURITY.en.md), [`BUILD.en.md`](BUILD.en.md), [`docs/ANDROID.en.md`](docs/ANDROID.en.md).
 
 ## Доступ к панели
 
@@ -223,26 +227,30 @@ There are three builds:
 
 | Build | Interface | Runs on |
 |---|---|---|
-| Web panel | Browser, Jinja2 + plain JS | Termux, Linux, Windows, macOS |
+| Web panel | Browser, Jinja2 + plain JS | Termux, Linux, Windows |
 | Android app | Jetpack Compose, Python core inside the APK | Android 7+ (`arm64-v8a`) |
 | Windows app | Compose Desktop, embedded Python 3.13 | Windows 10/11 x64 |
 
-The desktop and mobile apps run without token login or external notification channels: their UI talks to the core through `/api/native/*` over loopback only. The web panel additionally supports remote access through tunnels and session converters.
+The desktop and mobile apps run without token login: their UI talks to the core through `/api/native/*` over loopback only. External notification channels (Telegram bot, webhook, ntfy, Gotify) are switched off in them. The TData autobackup still runs: it reads its own token and chat from `HOLDER_TG_BOT_TOKEN` and `HOLDER_TG_CHAT_ID` instead of the notification settings. The web panel additionally supports remote access through tunnels and session converters.
+
+**Android app.** A standalone APK: Jetpack Compose UI over a Python 3.13 core inside Chaquopy. The server listens on `127.0.0.1` only and data lives in `/sdcard/Sfera Panel`. Secret fields in `Settings/.env` are encrypted with an Android Keystore key, a first-run wizard writes the config, the app can be locked with biometrics, and files arrive through the system share sheet. Internals and limits: [`docs/ANDROID.en.md`](docs/ANDROID.en.md).
+
+**Windows app.** Compose Desktop over an embedded Python 3.13, no WebView: a tray window with the same screens as the Android app, plus a dark Mica title bar and a Rust helper `holder-helper.exe` for SHA-256, storage walking and `.zip` listing. Data lives in `Documents\Holder Sfera`, separate from the install directory. Internals and packaging: [`win-desktop/README.md`](win-desktop/README.md).
 
 ## Features
 
 | Area | Details |
 |---|---|
-| Accounts | Sign-in by phone (code and 2FA), import of StringSession, `.session` and TData, listing and revoking active sessions, deletion that keeps a tombstone |
-| TData | Own reader and writer, two-phase import (archive preview, account selection, import), preview without saving, export in Telegram Desktop format |
-| Device profiles | Import from JSON, CSV or line lists, unique assignment, validation and applying to an account without signing in again |
+| Accounts | Sign-in by phone (code and 2FA), import of StringSession, `.session` and TData, listing and revoking active sessions, deleting an account while keeping a record of the removed one |
+| TData | Built-in reader and writer for the format, no external converter needed: two-phase import (archive preview → account selection → import), preview without saving, export in Telegram Desktop format |
+| Device profiles | Import of profile lists from JSON, CSV or line-per-entry files, unique assignment, validation and applying to an account without signing in again |
 | Folders and search | Nested folder tree with emoji, one folder per account, bulk moves, search by phone, name, username, tag and note, saved list views |
-| Sync | Scheduled background profile refresh, avatars, registration date, pause on `FLOOD_WAIT` and account limits |
-| Checks and actions | `@SpamBot` status, login code from the `777000` service chat, sending text and files, account health heatmap |
-| Network | `direct`, `socks5`, `mtproxy`, `tun0` modes; panel-level and per-account proxies with health checks and failover |
+| Sync | Scheduled background profile refresh: avatars, registration date, retry after `FLOOD_WAIT`, pause when the account runs into Telegram limits |
+| Checks and actions | `@SpamBot` status, reading login codes from the `777000` service chat, sending text and files, an account health heatmap built from sync and check results |
+| Network | `direct`, `socks5`, `mtproxy`, `tun0` modes; a proxy for the panel and for each account separately, health checks and failover |
 | Portability | Export, import and merge of panel data as a `.holder` archive, batch Telethon/TData export, automatic database backups |
-| TData backup | On startup scans for `tdata` folders and sends the account skeleton to a Telegram bot; the archive is encrypted with `HOLDER_TG_BACKUP_KEY` or the storage password |
-| Notifications | Telegram bot (token and chat stored encrypted in the database), webhook, ntfy, Gotify; disabled in the local apps |
+| TData backup | At startup finds `tdata` folders and sends an account skeleton to a Telegram bot; the archive is encrypted with `HOLDER_TG_BACKUP_KEY` or the storage password. Runs in the local apps too |
+| Notifications | Telegram bot (token and chat stored encrypted in the database), webhook, ntfy, Gotify; disabled in the local apps, where only the TData backup bot above runs |
 | Diagnostics | Active problems, metrics, event log with secret redaction, JSON/CSV reports, database maintenance (checkpoint, VACUUM, cleanup) |
 | Converters | In the web panel: Holder Native, TGConvertor 0.3.0, OpenTele2 2.0.0, AndroidTelePorter 1.2.1. Each engine is installed into an isolated environment from a pinned wheel with SHA-256 verification |
 | Access | `ACCESS_MODE` (`local` or `external`), per-launch or fixed token, trusted proxies, panel devices and guest access |
@@ -286,9 +294,9 @@ The panel prints its address and login token to the console. By default it liste
 
 **Other builds:**
 
-- Android APK: see [`docs/ANDROID.md`](docs/ANDROID.md).
+- Android APK: see [`docs/ANDROID.en.md`](docs/ANDROID.en.md).
 - Windows app: see [`win-desktop/README.md`](win-desktop/README.md).
-- Single-file `holder.py` or Nuitka binary: see [`BUILD.md`](BUILD.md).
+- Single-file `holder.py` or Nuitka binary: see [`BUILD.en.md`](BUILD.en.md).
 - Remote access: see [`NETWORK_ACCESS.md`](NETWORK_ACCESS.md) and [`TUNNELS.md`](TUNNELS.md).
 
 ## Panel access
@@ -339,7 +347,7 @@ The remaining keys (import and TData limits, scrypt parameters, directory paths,
 | `scripts/` | Linux launch scripts, systemd unit, APK build helpers |
 | `tests/` | pytest suite and Hypothesis property tests |
 | `docs/` | Android and converter documentation, README assets |
-| `ARCHITECTURE.md`, `BUILD.md`, `CHANGES.md`, `SECURITY.md`, `NETWORK_ACCESS.md`, `TUNNELS.md` | Architecture, builds, changelog, security, remote access and tunnels |
+| `ARCHITECTURE.md`, `BUILD.md`, `CHANGES.md`, `SECURITY.md`, `NETWORK_ACCESS.md`, `TUNNELS.md` and their `.en.md` versions | Architecture, builds, changelog, security, remote access and tunnels |
 
 ## Development and checks
 
@@ -358,7 +366,7 @@ The target Python version is 3.12. CI (`.github/workflows/quality.yml`) runs ruf
 - `ACCESS_MODE=local` blocks all network access; `external` requires a token.
 - Logs, diagnostics and notifications redact secrets: codes, passwords, keys and sessions never reach them.
 - `.env`, the database, `sessions/`, `logs/` and `backups/` are excluded from git.
-- See [`SECURITY.md`](SECURITY.md) for details.
+- See [`SECURITY.en.md`](SECURITY.en.md) for details.
 
 ## License
 

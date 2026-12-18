@@ -1,6 +1,6 @@
 # Архитектура Holder Sfera
 
-Документ описывает текущее устройство проекта: как он запускается, из каких слоёв состоит и где искать нужный модуль. Пользовательская часть и запуск — в [README.md](README.md).
+Документ описывает текущее устройство проекта: как он запускается, из каких слоёв состоит и где искать нужный модуль. Пользовательская часть и запуск — в [README.md](README.md). English version: [ARCHITECTURE.en.md](ARCHITECTURE.en.md).
 
 ## Стек
 
@@ -81,7 +81,7 @@ python main.py
 
 SQLite в режиме WAL, один файл. Миграции нумеруются и применяются по имени.
 
-Основные таблицы: `accounts`, `account_tombstones`, `account_proxies`, `folders`, `account_folders`, `jobs`, `sync_runs`, `logs`, `settings`, `tdata_jobs`, `tdata_previews`, `device_profiles`, `device_profile_reservations`, `device_profile_log`, `export_jobs`, `metrics_daily`, `problem_mutes`, `panel_devices`, `panel_notices`.
+Основные таблицы: `accounts`, `account_tombstones` (удалённые аккаунты с сохранённой записью о них), `account_proxies`, `folders`, `account_folders`, `jobs`, `sync_runs`, `logs`, `settings`, `tdata_jobs`, `tdata_previews`, `device_profiles`, `device_profile_reservations`, `device_profile_log`, `export_jobs`, `metrics_daily`, `problem_mutes`, `panel_devices`, `panel_notices`.
 
 Ограничения держит сама БД: уникальный живой номер телефона, `READY` невозможен без сохранённой сессии, одна активная задача на аккаунт, один идущий проход синхронизации, одна папка на аккаунт, отсутствие циклов в дереве папок.
 
