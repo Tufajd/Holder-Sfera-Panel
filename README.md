@@ -11,7 +11,7 @@
 <a href="https://docs.telethon.dev/"><img alt="Telethon" src="https://img.shields.io/badge/Telethon-1.45-2CA5E0?style=flat-square&logo=telegram&logoColor=white"></a>
 <a href="https://www.sqlite.org/"><img alt="SQLite" src="https://img.shields.io/badge/SQLite-encrypted-003B57?style=flat-square&logo=sqlite&logoColor=white"></a>
 <a href="LICENSE"><img alt="AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat-square"></a>
-<a href="https://github.com/Tufajd/Holder-Sfera-Panel/releases"><img alt="1.0.0-beta.16" src="https://img.shields.io/badge/version-1.0.0--beta.16-orange?style=flat-square"></a>
+<a href="https://github.com/Tufajd/Holder-Sfera-Panel/releases"><img alt="2.0.0-pre" src="https://img.shields.io/badge/version-2.0.0--pre-orange?style=flat-square"></a>
 <a href="#quick-start"><img alt="Platform" src="https://img.shields.io/badge/platform-Termux%20%7C%20Linux%20%7C%20Windows%20%7C%20Android-lightgrey?style=flat-square"></a>
 <a href="tests/"><img alt="pytest" src="https://img.shields.io/badge/tests-pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white"></a>
 
@@ -127,7 +127,7 @@ cp .env.example .env
 python3 main.py
 ```
 
-На Linux помогают скрипты: `bash scripts/setup-linux.sh` создаёт окружение и `.env`, `bash scripts/run-panel.sh` запускает панель с проверкой `/healthz`, пример systemd-юнита лежит в `scripts/holder-sfera.service`.
+На Linux помогают скрипты: `bash scripts/setup-linux.sh` создаёт окружение и `.env`, `bash scripts/run-panel.sh` запускает панель с проверкой `/healthz`, пример systemd-юнита лежит в `scripts/holder-sfera.service`. Ещё короче: `bash start.sh` (при первом запуске сам создаст окружение). На Windows двойной клик по `start.bat`: создаёт `.venv`, ставит зависимости, копирует `.env.example` в `.env` и запускает панель. Все ассеты интерфейса (включая графики и QR) лежат в `web/static`, CDN не нужен.
 
 Панель печатает адрес и токен входа в консоль. По умолчанию она слушает `127.0.0.1:8081` и доступна только с этого устройства.
 
@@ -288,7 +288,7 @@ cp .env.example .env
 python3 main.py
 ```
 
-On Linux, `bash scripts/setup-linux.sh` creates the virtualenv and `.env`, and `bash scripts/run-panel.sh` starts the panel and waits for `/healthz`. A ready systemd unit is in `scripts/holder-sfera.service`.
+On Linux, `bash scripts/setup-linux.sh` creates the virtualenv and `.env`, and `bash scripts/run-panel.sh` starts the panel and waits for `/healthz`. A ready systemd unit is in `scripts/holder-sfera.service`. Or simply run `bash start.sh`, which bootstraps the venv on first launch. On Windows double-click `start.bat`: it creates `.venv`, installs dependencies, copies `.env.example` to `.env` and starts the panel. All UI assets (charts and QR included) live in `web/static`; no CDN is needed.
 
 The panel prints its address and login token to the console. By default it listens on `127.0.0.1:8081` and accepts requests from the local machine only.
 

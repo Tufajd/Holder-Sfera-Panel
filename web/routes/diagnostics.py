@@ -17,9 +17,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
-from core import crypto_backend, metrics as metrics_repo
-from core import problems as problems_repo
-from core import runtime_settings
+from core import crypto_backend, metrics as metrics_repo, problems as problems_repo, runtime_settings, system_stats
 from core.version import (
     APP_VERSION, PREVIEW_FORMAT_VERSION, REPORT_FORMAT_VERSION, TDATA_PARSER_VERSION,
 )
@@ -185,9 +183,18 @@ async def diagnostics_page(request: Request, deps: AppDeps = Depends(get_deps)) 
         import_logs=_recent_import_logs(deps.db.conn),
         errors=_import_errors(deps.db.conn),
         maintenance=overview["housekeeping"],
+        pulse=system_stats.snapshot(deps, started_at=getattr(request.app.state, "started_at", None)),
         app_version=APP_VERSION,
         parser_version=TDATA_PARSER_VERSION,
     )
+
+
+@router.get("/api/live/pulse")
+async def live_pulse(request: Request, deps: AppDeps = Depends(get_deps)) -> JSONResponse:
+    """Живой пульс процесса: ЦП, память, очередь и история для графика."""
+    started = getattr(request.app.state, "started_at", None)
+    snapshot = system_stats.snapshot(deps, started_at=started)
+    return JSONResponse({"success": True, "pulse": snapshot, "history": system_stats.history()})
 
 
 @router.get("/api/diagnostics/summary")

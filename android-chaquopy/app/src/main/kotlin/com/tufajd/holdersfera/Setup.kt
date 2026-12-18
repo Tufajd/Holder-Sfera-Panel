@@ -662,7 +662,7 @@ object EnvSetup {
         return try {
             target.parentFile?.mkdirs()
             val sb = StringBuilder()
-            sb.appendLine("# Holder Sfera 1.0.0-beta.16 — настройки приложения")
+            sb.appendLine("# Holder Sfera 2.0.0-pre — настройки приложения")
             sb.appendLine("# Файл создан мастером первого запуска: $target")
             sb.appendLine("# Значение после «=»; пустое значение = настройка по умолчанию. После правки перезапустите приложение.")
             sb.appendLine("# Секретные поля хранятся зашифрованными (enc:v1:…); при ручной правке можно вписать открытый текст —")

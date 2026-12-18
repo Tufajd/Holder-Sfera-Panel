@@ -172,8 +172,130 @@ def _load_env_files(base_dir: Path) -> None:
     load_env(root_dir / ".env")
 
 
-def main() -> int:
-    """Запустить панель и вернуть код выхода процесса."""
+CLI_HELP = """Holder Sfera — команды (без аргументов запускается панель):
+
+  python main.py                      запустить панель
+  python main.py --version            показать версию
+  python main.py lookup <IP|домен>    страна, город и провайдер (ipwho.is / ip-api.com)
+        --json                        ответ в JSON
+  python main.py backups              список резервных копий базы
+  python main.py backups create       создать резервную копию базы сейчас
+        --keep N                      сколько копий хранить (по умолчанию из настроек)
+  python main.py --help               эта справка
+"""
+
+
+def _cli_fail(message: object) -> int:
+    print(f"Ошибка: {message}", file=sys.stderr)
+    return 2
+
+
+def _run_cli(argv: list[str]) -> int:
+    """Локальные команды без запуска сервера: версия, справочник IP, резервные копии."""
+    command = argv[0].strip().lower()
+    if command in {"--help", "-h", "help"}:
+        print(CLI_HELP)
+        return 0
+    if command in {"--version", "-v", "version"}:
+        from core.version import APP_VERSION
+
+        print(f"Holder Sfera {APP_VERSION}")
+        return 0
+    if command == "lookup":
+        args = argv[1:]
+        as_json = "--json" in args
+        hosts = [item for item in args if item != "--json" and item.strip()]
+        if not hosts:
+            return _cli_fail("укажите IP-адрес или домен: python main.py lookup 8.8.8.8")
+        try:
+            from core import net_lookup
+        except ModuleNotFoundError as exc:
+            return _cli_fail(f"не установлены зависимости ({exc.name})")
+        import json
+
+        try:
+            result = net_lookup.lookup(hosts[0])
+        except ValueError as exc:
+            return _cli_fail(exc)
+        if as_json:
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result.get("ok") else 1
+        if not result.get("ok"):
+            print(f"Не удалось: {result.get('error')}", file=sys.stderr)
+            return 1
+        place = ", ".join(part for part in (result.get("city"), result.get("region")) if part)
+        flag = (result.get("flag") or "").strip()
+        country = result.get("country") or "страна не указана"
+        print(f"{result.get('host')}: {flag} {country}" + (f" · {place}" if place else ""))
+        if result.get("isp"):
+            print(f"  Провайдер: {result['isp']}")
+        if result.get("org"):
+            print(f"  Организация: {result['org']}")
+        if result.get("asn"):
+            print(f"  ASN: {result['asn']}")
+        if result.get("timezone"):
+            print(f"  Часовой пояс: {result['timezone']}")
+        source = str(result.get("source") or "—")
+        if result.get("cached"):
+            source += " · из кэша"
+        print(f"  Источник: {source}")
+        return 0
+    if command == "backups":
+        try:
+            from core import backup as backup_repo
+            from core.config import ConfigError, settings_from_env
+        except ModuleNotFoundError as exc:
+            return _cli_fail(f"не установлены зависимости ({exc.name})")
+        _load_env_files(BASE_DIR)
+        try:
+            settings = settings_from_env(BASE_DIR, password_lookup=_ask_password)
+        except ConfigError as exc:
+            return _cli_fail(exc)
+        rest = argv[1:]
+        action = "list"
+        if rest and not rest[0].startswith("-"):
+            action = rest.pop(0).strip().lower()
+        keep = settings.backup_keep
+        if "--keep" in rest:
+            pos = rest.index("--keep")
+            if pos + 1 >= len(rest):
+                return _cli_fail("после --keep укажите число от 1 до 60")
+            try:
+                keep = int(rest[pos + 1])
+            except ValueError:
+                return _cli_fail("--keep должен быть числом от 1 до 60")
+            if not 1 <= keep <= 60:
+                return _cli_fail("--keep должен быть от 1 до 60")
+        folder = settings.backups_dir
+        if action in {"list", "ls"}:
+            items = backup_repo.list_backup_info(folder)
+            if not items:
+                print(f"Резервных копий нет: {folder}")
+                return 0
+            print(f"Резервные копии ({folder}):")
+            for item in items:
+                print(
+                    f"  {item['name']}  {int(item['size']) / 1024:.1f} КБ  {item['modified_text']}"
+                )
+            return 0
+        if action == "create":
+            try:
+                path = backup_repo.create_file_backup(settings.db_path, folder, keep=keep)
+            except Exception as exc:  # noqa: BLE001 — печатаем причину отказа
+                return _cli_fail(exc)
+            print(f"Резервная копия создана: {path.name}")
+            print(f"  Папка: {folder}")
+            print(f"  Размер: {path.stat().st_size / 1024:.1f} КБ · хранить копий: {keep}")
+            return 0
+        return _cli_fail(f"неизвестное действие: {action} (доступно: list, create)")
+    return _cli_fail(f"неизвестная команда: {argv[0]}. Справка: python main.py --help")
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Запустить панель или выполнить CLI-команду и вернуть код выхода."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args:
+        return _run_cli(args)
     missing = _check_dependencies()
     if missing:
         return _fail(missing, 2)

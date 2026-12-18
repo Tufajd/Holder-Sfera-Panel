@@ -23,6 +23,7 @@ from fastapi.responses import (
 from core import accounts as account_repo
 from core import audit
 from core import runtime_settings
+from core import system_stats
 from core.errors import HolderError
 from core.events import log_event, redact, tail
 from core import integrity as integrity_repo
@@ -120,6 +121,10 @@ EVENT_LABELS = {
     "panel_device_notice": "Настройки устройства изменены",
     "panel_device_blocked": "Устройство заблокировано",
     "panel_device_removed": "Устройство удалено",
+    "backup_created": "Создана резервная копия базы",
+    "backup_deleted": "Удалена резервная копия базы",
+    "net_lookup_enabled": "Справочник IP включён",
+    "net_lookup_disabled": "Справочник IP выключен",
 }
 
 SYNC_STATUS_RU = {
@@ -171,6 +176,7 @@ async def dashboard(request: Request, deps: AppDeps = Depends(get_deps)) -> HTML
         sync_status_ru=SYNC_STATUS_RU,
         app_version=APP_VERSION,
         parser_version=TDATA_PARSER_VERSION,
+        pulse=system_stats.snapshot(deps, started_at=getattr(request.app.state, "started_at", None)),
         **sync_context(deps),
     )
 

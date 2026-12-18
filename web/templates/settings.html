@@ -504,6 +504,44 @@
   <p class="muted small">Система не отдаёт список интерфейсов. Это нормально для Android: ориентируйтесь на проверку соединения.</p>
   {% endif %}
 </section>
+
+<section class="panel" id="net-lookup-panel">
+  <h2>Справочник IP и доменов</h2>
+  <p class="muted small">
+    Страна, город и провайдер по IP или домену через бесплатные публичные API
+    <code>ipwho.is</code> (HTTPS) и <code>ip-api.com</code> (HTTP, резерв).
+    Наружу уходит только введённый адрес — данные аккаунтов, токены и сессии не отправляются.
+    Ответы кэшируются в памяти на 24 часа; при недоступности сети панель покажет ошибку и продолжит работу.
+  </p>
+  <form method="post" action="/settings/net-lookup" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="net_lookup_enabled" value="0">
+    <label class="switch-line">
+      <input type="checkbox" name="net_lookup_enabled" value="1" {% if net_lookup_enabled %}checked{% endif %}>
+      <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+      <span class="switch-text"><b>Разрешить запросы к справочнику</b><small>По умолчанию выключено: без включения панель не делает внешних запросов.</small></span>
+    </label>
+    <div class="actions">
+      <button type="submit" class="secondary">Сохранить</button>
+    </div>
+  </form>
+  <form class="stack netlookup-form" data-net-lookup>
+    <label>IP-адрес или домен
+      <input name="host" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="8.8.8.8 или example.com" maxlength="253">
+    </label>
+    <div class="actions">
+      <button type="submit" {% if not net_lookup_enabled %}disabled{% endif %}>Определить</button>
+    </div>
+  </form>
+  <p class="muted small" data-net-lookup-hint>{% if not net_lookup_enabled %}Включите справочник и сохраните настройку, чтобы выполнять запросы.{% else %}Запрос идёт только по введённому адресу.{% endif %}</p>
+  <div class="netlookup-result" data-net-lookup-result hidden></div>
+</section>
+
+<section class="panel" id="qr-panel">
+  <h2>QR-код адреса панели</h2>
+  <p class="muted small">Отсканируйте камерой телефона, чтобы открыть панель по текущему адресу. Если в адресе <code>127.0.0.1</code>, сначала включите внешний доступ или откройте панель по адресу в локальной сети.</p>
+  <div class="qr-box" data-qr-box></div>
+</section>
 </div>
 
 {% if checked %}
@@ -606,6 +644,45 @@
     </label>
     <button type="submit">Сохранить</button>
   </form>
+</section>
+</div>
+
+<div class="settings-group" data-settings-group="data">
+<section class="panel wide" id="backups-panel">
+  <h2>Резервные копии базы</h2>
+  <p class="muted small">
+    Снимки SQLite в папке <code>backups</code>. Автоматические копии создаются по расписанию из «Хранение и сессии»,
+    старые удаляются по лимиту. Копия согласована даже при работающей панели; пароль хранилища для неё не нужен.
+  </p>
+  <form method="post" action="/settings/backups/create" class="actions">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit">Создать копию сейчас</button>
+  </form>
+  {% if backups %}
+  <div class="glass table-box">
+    <table class="log backups-table">
+      <thead><tr><th>Файл</th><th>Размер</th><th>Создана</th><th></th></tr></thead>
+      <tbody>
+      {% for b in backups %}
+      <tr>
+        <td><a href="/settings/backups/{{ b.name }}" data-native-download data-no-spa>{{ b.name }}</a></td>
+        <td>{{ (b.size / 1024)|round(1) }} КБ</td>
+        <td class="muted small">{{ b.modified_text }}</td>
+        <td>
+          <form method="post" action="/settings/backups/delete" class="inline" data-confirm="Удалить резервную копию {{ b.name }}?">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="name" value="{{ b.name }}">
+            <button type="submit" class="mini secondary danger">Удалить</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Резервных копий пока нет.</p>
+  {% endif %}
 </section>
 </div>
 

@@ -412,6 +412,20 @@ def set_metrics_endpoint(conn: sqlite3.Connection, value: bool) -> bool:
     return set_flag(conn, METRICS_ENDPOINT_KEY, value)
 
 
+# справочник IP и доменов (внешние бесплатные API, по умолчанию выключен)
+
+NET_LOOKUP_KEY = "net_lookup_enabled"
+
+
+def net_lookup_enabled(conn: sqlite3.Connection) -> bool:
+    """Разрешены ли запросы к публичному справочнику IP (по умолчанию нет)."""
+    return _flag(conn, NET_LOOKUP_KEY, False)
+
+
+def set_net_lookup(conn: sqlite3.Connection, value: bool) -> bool:
+    return set_flag(conn, NET_LOOKUP_KEY, value)
+
+
 # профили устройств и экспорт
 
 DEVICE_AUTO_ASSIGN_KEY = "device_profile_auto_assign"

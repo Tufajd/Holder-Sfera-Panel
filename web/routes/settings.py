@@ -7,6 +7,7 @@ from typing import Any
 import asyncio
 import re
 import secrets
+import sqlite3
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -16,7 +17,9 @@ from starlette.responses import Response
 from fastapi.responses import RedirectResponse
 from starlette.datastructures import UploadFile
 
+from core import backup as backup_repo
 from core import integrity as integrity_repo, netdiag, portability, runtime_settings
+from core import net_lookup as net_lookup_repo
 from core.events import log_event
 from core.db import get_setting, set_setting
 from core.errors import ArchiveError, HolderError, SendError
@@ -78,6 +81,8 @@ def _view(
         network_available=network is not None,
         netinfo=snap,
         route_text=_route_text(snap),
+        backups=backup_repo.list_backup_info(deps.settings.backups_dir),
+        net_lookup_enabled=runtime_settings.net_lookup_enabled(deps.db.conn),
         exports=portability.list_exports(deps.db),
         transfer=transfer,
         alerts=deps.alerts.status() if deps.alerts is not None else None,
@@ -343,6 +348,102 @@ async def access_state(request: Request, deps: AppDeps = Depends(get_deps)) -> R
         return JSONResponse({"ok": False}, status_code=403)
     return JSONResponse({"ok": True, "open": gate.is_open, "clients": gate.external_clients,
                          "expires_in": gate.remaining(), "can_open": gate.can_open})
+
+
+# --- справочник IP и доменов ------------------------------------------
+
+
+@router.post("/net-lookup", response_class=HTMLResponse)
+async def save_net_lookup(request: Request, deps: AppDeps = Depends(get_deps)) -> Response:
+    """Включить или выключить запросы к внешнему справочнику IP (по умолчанию выкл.)."""
+    form = await read_form(request)
+    if not is_admin(request):
+        return _view(request, deps, status=403,
+                     error="Справочник IP доступен только администратору устройства")
+    enabled = form.get("net_lookup_enabled") == "1"
+    runtime_settings.set_net_lookup(deps.db.conn, enabled)
+    log_event(
+        deps.db.conn, "info",
+        "net_lookup_enabled" if enabled else "net_lookup_disabled",
+    )
+    return _view(
+        request, deps,
+        notice="Справочник IP включён: запросы идут на ipwho.is и ip-api.com"
+        if enabled else "Справочник IP выключен",
+    )
+
+
+@router.get("/net-lookup.json")
+async def net_lookup_query(
+    request: Request, host: str = "", deps: AppDeps = Depends(get_deps)
+) -> JSONResponse:
+    """Определить страну, город и провайдера по IP или домену."""
+    if not is_admin(request):
+        return JSONResponse(
+            {"ok": False, "error": "Доступно только администратору устройства"}, status_code=403
+        )
+    if not runtime_settings.net_lookup_enabled(deps.db.conn):
+        return JSONResponse(
+            {"ok": False, "error": "Справочник IP выключен — включите переключатель выше"}, status_code=409
+        )
+    try:
+        result = await asyncio.to_thread(net_lookup_repo.lookup, host)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    return JSONResponse(result, status_code=200 if result.get("ok") else 502)
+
+
+# --- резервные копии базы ---------------------------------------------
+
+
+@router.post("/backups/create", response_class=HTMLResponse)
+async def create_backup_now(request: Request, deps: AppDeps = Depends(get_deps)) -> Response:
+    """Сделать резервную копию базы прямо сейчас."""
+    await read_form(request)
+    if not is_admin(request):
+        return _view(request, deps, status=403,
+                     error="Резервные копии доступны только администратору устройства")
+    policy = runtime_settings.storage_policy(
+        deps.db.conn,
+        default_hours=deps.settings.backup_hours,
+        default_keep=deps.settings.backup_keep,
+    )
+    try:
+        path = backup_repo.create_backup(
+            deps.db, deps.settings.backups_dir, keep=policy.backup_keep
+        )
+    except (OSError, sqlite3.Error) as exc:
+        return _view(request, deps, status=500,
+                     error=f"Не удалось создать резервную копию: {exc}")
+    log_event(deps.db.conn, "info", "backup_created", name=path.name, size=path.stat().st_size)
+    return _view(request, deps, notice=f"Резервная копия создана: {path.name}")
+
+
+@router.post("/backups/delete", response_class=HTMLResponse)
+async def delete_backup_now(request: Request, deps: AppDeps = Depends(get_deps)) -> Response:
+    """Удалить резервную копию по имени из белого списка."""
+    form = await read_form(request)
+    if not is_admin(request):
+        return _view(request, deps, status=403,
+                     error="Резервные копии доступны только администратору устройства")
+    name = form.get("name", "")
+    if not backup_repo.delete_backup(deps.settings.backups_dir, name):
+        return _view(request, deps, status=404, error="Резервная копия не найдена")
+    log_event(deps.db.conn, "info", "backup_deleted", name=name)
+    return _view(request, deps, notice=f"Резервная копия удалена: {name}")
+
+
+@router.get("/backups/{name}")
+async def download_backup(
+    name: str, request: Request, deps: AppDeps = Depends(get_deps)
+) -> Response:
+    """Скачать резервную копию базы."""
+    if not is_admin(request):
+        return JSONResponse({"ok": False, "error": "Доступно только администратору"}, status_code=403)
+    path = backup_repo.backup_path(deps.settings.backups_dir, name)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Резервная копия не найдена")
+    return FileResponse(path, media_type="application/octet-stream", filename=path.name)
 
 
 @router.post("/storage", response_class=HTMLResponse)

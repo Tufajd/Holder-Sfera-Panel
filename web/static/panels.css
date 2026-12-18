@@ -1,0 +1,32 @@
+/* Пульс панели, справочник IP, QR-код и резервные копии. */
+
+.pulse-card .v,
+.pulse-tile .v{font-variant-numeric:tabular-nums}
+.pulse-box{padding:16px 18px;margin-top:12px}
+.pulse-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.pulse-head .sub{margin:0}
+.pulse-chart{min-height:220px;width:100%;overflow:hidden;margin-top:6px}
+.pulse-chart .uplot{font-family:inherit}
+.pulse-chart .u-legend{font-size:.78rem;color:var(--muted);margin:0 0 4px}
+.pulse-chart .u-legend th{color:var(--muted);font-weight:500;padding:0 8px 0 0}
+.pulse-chart .u-legend td{color:var(--text);font-weight:600}
+.pulse-chart .u-legend .u-marker{border-radius:2px}
+.pulse-chart .u-axis{font-size:11px;color:var(--muted)}
+.pulse-chart .u-axis-label{font-size:11px;color:var(--muted)}
+
+.netlookup-form{margin-top:10px}
+.netlookup-result{margin-top:12px;padding:14px 16px;border:1px solid var(--line-soft);border-radius:var(--r-sm);background:var(--field)}
+.lookup-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:1rem}
+.lookup-flag{font-size:1.4rem;line-height:1}
+.lookup-grid{display:grid;grid-template-columns:minmax(110px,140px) 1fr;gap:6px 12px;margin:10px 0 0;font-size:.875rem}
+.lookup-grid dt{color:var(--muted)}
+.lookup-grid dd{margin:0;word-break:break-word}
+.lookup-error{color:var(--err);margin:0}
+.netlookup-result p{margin:0}
+
+.qr-box{display:inline-flex;padding:12px;border-radius:var(--r-sm);background:#fff;line-height:0;min-width:168px;min-height:168px;align-items:center;justify-content:center}
+.qr-box canvas,.qr-box img{width:168px!important;height:168px!important;display:block}
+.qr-box .qr-fallback{color:#333;font-size:.8rem;line-height:1.35;padding:8px;text-align:center}
+
+.backups-table td{vertical-align:middle}
+.backups-table form.inline{display:inline}

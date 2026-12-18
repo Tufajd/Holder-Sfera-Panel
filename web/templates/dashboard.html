@@ -24,6 +24,12 @@
     <div class="v ok">работает</div>
     <div class="muted small">pid {{ pid }}</div>
   </div>
+  <div class="card glass pulse-card" data-pulse-card>
+    <div class="k">Пульс панели</div>
+    <div class="v"><span data-pulse="cpu_pct">{{ pulse.cpu_pct }}</span>%</div>
+    <div class="muted small">ЦП процесса · ОЗУ <span data-pulse="rss_mb">{{ pulse.rss_mb }}</span> МБ</div>
+    <div class="muted small">потоков <span data-pulse="threads">{{ pulse.threads }}</span> · аптайм <span data-pulse="uptime" data-pulse-seconds="{{ pulse.uptime_s }}">{{ (pulse.uptime_s // 60) }} мин</span></div>
+  </div>
   <div class="card glass">
     <div class="k">Сеть</div>
     <div class="v">{{ net_title }}</div>

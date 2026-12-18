@@ -5,6 +5,7 @@
 
 <div class="seg diag-tabs" role="tablist">
   <button type="button" class="seg-btn on" data-diag-tab="overview" role="tab" aria-selected="true">Обзор</button>
+  <button type="button" class="seg-btn" data-diag-tab="pulse" role="tab" aria-selected="false">Пульс</button>
   <button type="button" class="seg-btn" data-diag-tab="problems" role="tab" aria-selected="false">Проблемы</button>
   <button type="button" class="seg-btn" data-diag-tab="imports" role="tab" aria-selected="false">Импорты</button>
   <button type="button" class="seg-btn" data-diag-tab="errors" role="tab" aria-selected="false">Ошибки</button>
@@ -55,6 +56,49 @@
     <a class="button secondary" href="/api/diagnostics/report?format=csv">Скачать отчёт CSV</a>
   </div>
   <p class="muted small">Отчёт обезличен, но проверьте его перед публикацией.</p>
+</section>
+
+<section class="diag-panel" data-diag-panel="pulse" hidden>
+  <div class="grid">
+    <div class="card glass">
+      <div class="k">ЦП процесса</div>
+      <div class="v"><span data-pulse="cpu_pct">{{ pulse.cpu_pct }}</span>%</div>
+      <div class="muted small">от одного ядра за интервал</div>
+    </div>
+    <div class="card glass">
+      <div class="k">Память</div>
+      <div class="v"><span data-pulse="rss_mb">{{ pulse.rss_mb }}</span> МБ</div>
+      <div class="muted small">потоков: <span data-pulse="threads">{{ pulse.threads }}</span></div>
+    </div>
+    <div class="card glass">
+      <div class="k">Очередь задач</div>
+      <div class="v"><span data-pulse="jobs_queued">{{ pulse.jobs_queued }}</span> / <span data-pulse="jobs_running">{{ pulse.jobs_running }}</span></div>
+      <div class="muted small">в очереди / выполняется</div>
+    </div>
+    <div class="card glass">
+      <div class="k">База / WAL</div>
+      <div class="v"><span data-pulse="db_mb">{{ pulse.db_mb }}</span> / <span data-pulse="wal_mb">{{ pulse.wal_mb }}</span></div>
+      <div class="muted small">МБ / МБ</div>
+    </div>
+    <div class="card glass">
+      <div class="k">Свободно на диске</div>
+      <div class="v"><span data-pulse="disk_free_mb">{{ (pulse.disk_free_mb / 1024)|round(1) }}</span> ГБ</div>
+      <div class="muted small">в папке базы</div>
+    </div>
+    <div class="card glass">
+      <div class="k">Аптайм</div>
+      <div class="v"><span data-pulse="uptime" data-pulse-seconds="{{ pulse.uptime_s }}">{{ (pulse.uptime_s // 3600) }} ч</span></div>
+      <div class="muted small">с момента запуска ядра</div>
+    </div>
+  </div>
+  <div class="glass pulse-box">
+    <div class="pulse-head">
+      <h2 class="sub">Нагрузка процесса</h2>
+      <span class="muted small">ЦП и память · окно ~6 минут, обновление каждые 3 с</span>
+    </div>
+    <div class="pulse-chart" data-pulse-chart role="img" aria-label="График загрузки процесса"></div>
+    <p class="muted small" data-pulse-status role="status">Загрузка…</p>
+  </div>
 </section>
 
 <section class="diag-panel" data-diag-panel="problems" hidden>
