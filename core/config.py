@@ -91,7 +91,7 @@ class Settings:
     scrypt_r: int = 8
     scrypt_p: int = 1
     token_generated: bool = False
-    version: str = "1.0.0-beta.14"
+    version: str = "1.0.0-beta.15"
     sync_minutes: int = DEFAULT_SYNC_MINUTES
     sync_jitter: int = DEFAULT_SYNC_JITTER
     upload_mb: int = DEFAULT_UPLOAD_MB

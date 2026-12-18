@@ -64,8 +64,8 @@ android {
         applicationId = "com.tufajd.holdersfera"
         minSdk = 24
         targetSdk = 34
-        versionCode = 14
-        versionName = "1.0.0-beta.14"
+        versionCode = 15
+        versionName = "1.0.0-beta.15"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
