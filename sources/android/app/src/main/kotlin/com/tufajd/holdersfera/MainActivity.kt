@@ -62,6 +62,7 @@ class MainActivity : FragmentActivity() {
     private val setupNotice = mutableStateOf<String?>(null)
     private val unlocked = mutableStateOf(true)
     private var started = false
+    private var preparing = false
     private var prompting = false
 
     private val prefs by lazy { getSharedPreferences("holder", MODE_PRIVATE) }
@@ -189,8 +190,29 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    /** Первый запуск: перенести старый `.env`, при отсутствии — открыть мастер до старта сервера. */
+    /** Найти существующий корень Holder на памяти (после очистки данных или смены пути), затем продолжить запуск. */
     private fun prepareAndStart() {
+        if (started || serverReady.value || preparing) return
+        val current = File(dataDir())
+        preparing = true
+        Thread({
+            val found = try {
+                EnvSetup.discoverRoot(current)
+            } catch (_: Exception) {
+                null
+            }
+            runOnUiThread {
+                preparing = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (found != null && found.absolutePath != current.absolutePath) {
+                    prefs.edit().putString("data_root", found.absolutePath).apply()
+                }
+                prepareAndStartNow()
+            }
+        }, "holder-discover").start()
+    }
+
+    private fun prepareAndStartNow() {
         if (started || serverReady.value) return
         val root = File(dataDir())
         EnvSetup.migrate(root)
@@ -207,6 +229,9 @@ class MainActivity : FragmentActivity() {
                 noPassword ->
                     "В Settings/.env не задан пароль хранилища. Заполните обязательные поля — " +
                         "остальные настройки из файла сохранены."
+                noEnv && EnvSetup.hasDatabase(root) ->
+                    "В $root уже есть база, но Settings/.env отсутствует. Введите пароль этой базы " +
+                        "и ключи Telegram — остальные настройки подставятся по умолчанию."
                 else -> null
             }
             setupNeeded.value = true

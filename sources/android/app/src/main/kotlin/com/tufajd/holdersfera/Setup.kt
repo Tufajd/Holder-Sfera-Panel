@@ -1,11 +1,13 @@
 package com.tufajd.holdersfera
 
 import android.content.Context
+import android.os.Environment
 import android.util.Log
 import java.io.File
 import java.net.InetAddress
 import java.net.URI
 import java.net.URLDecoder
+import java.security.SecureRandom
 
 /** Описание поля `.env` для мастера первого запуска. */
 data class EnvField(
@@ -25,6 +27,7 @@ data class EnvField(
 
 /** Мастер первого запуска: проверка, запись и миграция `Settings/.env`. */
 object EnvSetup {
+    const val PASSWORD_LENGTH = 36
     const val SECTION_REQUIRED = "Обязательные"
     const val SECTION_NET = "Сеть и доступ"
     const val SECTION_SYNC = "Синхронизация, бэкапы и TData"
@@ -44,7 +47,8 @@ object EnvSetup {
     val FIELDS: List<EnvField> = listOf(
         EnvField(
             "HOLDER_PASSWORD", "Пароль хранилища",
-            "Пароль шифрует базу, сессии и аватарки. Придумайте и сохраните — без него данные не восстановить.",
+            "Пароль шифрует базу, сессии и аватарки. Ровно 36 символов (0-9, a-f) — нажмите «Сгенерировать» " +
+                "или введите свой. Сохраните его: без пароля данные не восстановить.",
             SECTION_REQUIRED, required = true, secret = true,
         ),
         EnvField(
@@ -257,6 +261,121 @@ object EnvSetup {
     /** Путь к каноническому `.env`: `<dataRoot>/Settings/.env`. */
     fun envFile(root: File): File = File(File(root, "Settings"), ".env")
 
+    /** Случайный пароль хранилища: 36 hex-символов (18 байт из SecureRandom). */
+    fun generatePassword(): String {
+        val bytes = ByteArray(PASSWORD_LENGTH / 2)
+        SecureRandom().nextBytes(bytes)
+        val hex = "0123456789abcdef"
+        val out = StringBuilder(PASSWORD_LENGTH)
+        for (b in bytes) {
+            val value = b.toInt() and 0xFF
+            out.append(hex[value ushr 4]).append(hex[value and 0x0F])
+        }
+        return out.toString()
+    }
+
+    /** Существующий корень Holder по ключевым файлам и папкам; чужой скелет отбрасывается. */
+    fun discoverRoot(current: File): File? {
+        val seen = LinkedHashSet<String>()
+        val candidates = ArrayList<File>()
+        fun add(dir: File?) {
+            if (dir == null) return
+            val key = try {
+                dir.canonicalPath
+            } catch (_: Exception) {
+                dir.absolutePath
+            }
+            if (seen.add(key)) candidates.add(dir)
+        }
+        add(current)
+        add(File(Storage.DEFAULT_ROOT))
+        add(File("/sdcard/holder"))
+        val ext = try {
+            Environment.getExternalStorageDirectory()
+        } catch (_: Exception) {
+            null
+        }
+        if (ext != null && ext.isDirectory) {
+            add(File(ext, "Sfera Panel"))
+            val level1 = try {
+                ext.listFiles()
+            } catch (_: Exception) {
+                null
+            } ?: emptyArray()
+            for (a in level1) {
+                if (!a.isDirectory || a.name.startsWith(".") || a.name == "Android") continue
+                val hit1 = a.name.equals("Sfera Panel", ignoreCase = true) || hasHolderFiles(a)
+                if (hit1) add(a)
+                val level2 = try {
+                    a.listFiles()
+                } catch (_: Exception) {
+                    null
+                } ?: continue
+                for (b in level2) {
+                    if (!b.isDirectory || b.name.startsWith(".")) continue
+                    if (b.name.equals("Sfera Panel", ignoreCase = true) || hasHolderFiles(b)) add(b)
+                }
+            }
+        }
+        val valid = candidates.filter { looksLikeHolderRoot(it) }
+        if (valid.isEmpty()) return null
+        val currentKey = try {
+            current.canonicalPath
+        } catch (_: Exception) {
+            current.absolutePath
+        }
+        valid.firstOrNull { dir ->
+            val key = try {
+                dir.canonicalPath
+            } catch (_: Exception) {
+                dir.absolutePath
+            }
+            key == currentKey
+        }?.let { return it }
+        return valid.maxByOrNull { rootStamp(it) }
+    }
+
+    private fun hasHolderFiles(dir: File): Boolean =
+        File(File(dir, "Settings"), ".env").isFile ||
+            File(dir, ".env").isFile ||
+            File(File(dir, "Database"), "holder.db").isFile
+
+    private fun rootStamp(dir: File): Long = listOf(
+        dir,
+        File(File(dir, "Database"), "holder.db"),
+        envFile(dir),
+    ).maxOfOrNull { it.lastModified() } ?: 0L
+
+    /** Наш ли корень данных: ключевые папки/база и свой `.env`, иначе чужой скелет. */
+    fun looksLikeHolderRoot(dir: File): Boolean {
+        if (!dir.isDirectory) return false
+        val env = envFile(dir)
+        val rootEnv = File(dir, ".env")
+        val envExists = env.isFile
+        val rootEnvExists = rootEnv.isFile
+        if (envExists && !isOurEnv(env)) return false
+        if (rootEnvExists && !isOurEnv(rootEnv)) return false
+        val db = File(File(dir, "Database"), "holder.db").isFile
+        val keyDirs = listOf("Database", "Settings", "Files", ".runtime")
+            .count { File(dir, it).isDirectory }
+        if (envExists || rootEnvExists || db) return true
+        return keyDirs >= 2
+    }
+
+    private fun isOurEnv(file: File): Boolean {
+        val text = try {
+            file.readText(Charsets.UTF_8)
+        } catch (_: Exception) {
+            return false
+        }
+        if (text.contains("Holder Sfera")) return true
+        return text.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") && it.contains("=") }
+            .map { it.substringBefore("=").trim() }
+            .any { it.startsWith("HOLDER_") || it.startsWith("TG_") || it == "ACCESS_MODE" || it == "AUTH_ENABLED" }
+    }
+
     /** Секреты в `Settings/.env`, которые не расшифровать: ключ Keystore утерян после очистки данных. */
     fun unreadableSecrets(root: File, context: Context): List<String> {
         val file = envFile(root)
@@ -320,7 +439,12 @@ object EnvSetup {
         values[key].orEmpty().trim().lowercase().ifEmpty { default }
 
     /** Текст ошибки для поля или `null`, если значение допустимо. */
-    fun error(field: EnvField, raw: String, values: Map<String, String> = emptyMap()): String? {
+    fun error(
+        field: EnvField,
+        raw: String,
+        values: Map<String, String> = emptyMap(),
+        legacyPassword: Boolean = false,
+    ): String? {
         val value = raw.trim()
         val lower = value.lowercase()
         if (value.isEmpty()) {
@@ -342,6 +466,12 @@ object EnvSetup {
             field.max?.let { if (number > it) return "Не больше $it" }
         }
         return when (field.key) {
+            "HOLDER_PASSWORD" -> when {
+                legacyPassword -> null
+                value.length != PASSWORD_LENGTH ->
+                    "Ровно $PASSWORD_LENGTH символов — нажмите «Сгенерировать»"
+                else -> null
+            }
             "TG_API_ID" -> when {
                 value.toLongOrNull()?.let { it > 0 } != true -> "Только цифры, например 12345678"
                 value == "12345678" -> "Это пример из подсказки — вставьте свой App api_id из my.telegram.org"
@@ -507,10 +637,10 @@ object EnvSetup {
     }
 
     /** Ошибки по всем полям: ключ поля → текст. */
-    fun errors(values: Map<String, String>): Map<String, String> {
+    fun errors(values: Map<String, String>, legacyPassword: Boolean = false): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         for (field in FIELDS) {
-            val message = error(field, values[field.key] ?: "", values)
+            val message = error(field, values[field.key] ?: "", values, legacyPassword)
             if (message != null) out[field.key] = message
         }
         return out
@@ -520,15 +650,19 @@ object EnvSetup {
     fun isComplete(values: Map<String, String>): Boolean =
         FIELDS.filter { it.required }.all { error(it, values[it.key] ?: "", values) == null }
 
+    /** Есть ли уже база в корне: тогда пароль может быть прежним, не обязательно 36 символов. */
+    fun hasDatabase(root: File): Boolean =
+        File(File(root, "Database"), "holder.db").isFile
+
     /** Записать полный `.env` в `Settings/.env`; пустые необязательные поля остаются `KEY=`.
      *  Секретные поля при наличии контекста шифруются ключом Android Keystore. */
     fun write(root: File, values: Map<String, String>, context: Context? = null): Boolean {
-        if (errors(values).isNotEmpty()) return false
+        if (errors(values, legacyPassword = hasDatabase(root)).isNotEmpty()) return false
         val target = envFile(root)
         return try {
             target.parentFile?.mkdirs()
             val sb = StringBuilder()
-            sb.appendLine("# Holder Sfera 1.0.0-beta.15 — настройки приложения")
+            sb.appendLine("# Holder Sfera 1.0.0-beta.16 — настройки приложения")
             sb.appendLine("# Файл создан мастером первого запуска: $target")
             sb.appendLine("# Значение после «=»; пустое значение = настройка по умолчанию. После правки перезапустите приложение.")
             sb.appendLine("# Секретные поля хранятся зашифрованными (enc:v1:…); при ручной правке можно вписать открытый текст —")

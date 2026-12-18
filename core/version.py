@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-APP_VERSION = "1.0.0-beta.15"
+APP_VERSION = "1.0.0-beta.16"
 TDATA_PARSER_VERSION = "2.0 Pre-Release"
 REPORT_FORMAT_VERSION = 1
 PREVIEW_FORMAT_VERSION = 1

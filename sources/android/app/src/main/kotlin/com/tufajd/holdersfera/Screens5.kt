@@ -103,7 +103,7 @@ fun DiagnosticsScreen(nav: Navigator, initialTab: Int) {
     ScreenBody {
         H1("Диагностика")
         val d = data
-        val appVersion = d?.o("overview")?.s("app_version")?.ifBlank { "1.0.0-beta.15" } ?: "1.0.0-beta.15"
+        val appVersion = d?.o("overview")?.s("app_version")?.ifBlank { "1.0.0-beta.16" } ?: "1.0.0-beta.16"
         val parserVersion = d?.o("overview")?.s("parser_version") ?: "—"
         Text(
             "Holder Sfera v$appVersion · парсер TData $parserVersion · только локальные данные",
