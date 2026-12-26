@@ -9,12 +9,14 @@
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="robots" content="noindex, nofollow">
 <meta name="csrf-token" content="{{ csrf }}">
+<script>(function(){try{var l=localStorage.getItem('holder.lang');if(l!=='en'&&l!=='ru'){var m=document.cookie.match(/(?:^|;\s*)holder_lang=(en|ru)(?:;|$)/);l=m?m[1]:'ru';}document.documentElement.lang=l;if(l==='en'){document.documentElement.classList.add('i18n-loading');setTimeout(function(){document.documentElement.classList.remove('i18n-loading');},2500);}}catch(e){}})();</script>
 <link rel="icon" type="image/png" href="/static/icon.png?v={{ asset_v('icon.png') }}">
 <link rel="apple-touch-icon" href="/static/icon-180.png?v={{ asset_v('icon-180.png') }}">
 <title>{% block title %}Holder Sfera{% endblock %}</title>
 <script>(function(){try{if(sessionStorage.getItem('holder.enter')==='1'){sessionStorage.removeItem('holder.enter');document.documentElement.classList.add('enter-dash');}}catch(e){}})();</script>
 <script>(function(){try{var d=document.documentElement,t=localStorage.getItem('holder.theme');if(t&&t!=='system'){d.setAttribute('data-theme',t);if(t==='seed'){var v=JSON.parse(localStorage.getItem('holder.palette')||'{}');for(var k in v){d.style.setProperty(k,v[k]);}}if(t==='custom'){var c=JSON.parse(localStorage.getItem('holder.custom')||'{}');if(c.mode){d.setAttribute('data-mode',c.mode);}if(c._vars){for(var k2 in c._vars){d.style.setProperty(k2,c._vars[k2]);}}if(c._classes){for(var i=0;i<c._classes.length;i++){d.classList.add(c._classes[i]);}}if(c._font){d.style.fontSize=c._font;}}}var m=JSON.parse(localStorage.getItem('holder.matte')||'null');if(m){if(m.panel!=null){d.style.setProperty('--panel-alpha',m.panel+'%');}if(m.glass!=null){d.style.setProperty('--glass-alpha',m.glass+'%');}if(m.blur!=null){d.style.setProperty('--glass-blur',m.blur+'px');}}}catch(e){}})();</script>
 <link rel="stylesheet" href="/static/style.css?v={{ asset_v('style.css') }}">
+<link rel="stylesheet" href="/static/i18n.css?v={{ asset_v('i18n.css') }}">
 <link rel="stylesheet" href="/static/mobile.css?v={{ asset_v('mobile.css') }}">
 <link rel="stylesheet" href="/static/vendor/uplot.min.css?v={{ asset_v('vendor/uplot.min.css') }}">
 <link rel="stylesheet" href="/static/panels.css?v={{ asset_v('panels.css') }}">
@@ -22,6 +24,8 @@
 <script>document.documentElement.className += " js";</script>
 <script src="/static/bgfx.js?v={{ asset_v('bgfx.js') }}" defer></script>
 <script src="/static/select.js?v={{ asset_v('select.js') }}" defer></script>
+<script src="/static/i18n-en.js?v={{ asset_v('i18n-en.js') }}" defer></script>
+<script src="/static/i18n.js?v={{ asset_v('i18n.js') }}" defer></script>
 <script src="/static/app.js?v={{ asset_v('app.js') }}" defer></script>
 <script src="/static/vendor/uplot.min.js?v={{ asset_v('vendor/uplot.min.js') }}" defer></script>
 <script src="/static/vendor/qrcode.min.js?v={{ asset_v('vendor/qrcode.min.js') }}" defer></script>

@@ -42,7 +42,9 @@ DENIED_PAGE = """<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light"><meta name="robots" content="noindex">
 <title>Нет прав · Holder Sfera</title>
+<script>(function(){try{var l=localStorage.getItem('holder.lang');if(l!=='en'&&l!=='ru'){var m=document.cookie.match(/(?:^|;\\s*)holder_lang=(en|ru)(?:;|$)/);l=m?m[1]:'ru';}document.documentElement.lang=l;if(l==='en'){document.documentElement.classList.add('i18n-loading');setTimeout(function(){document.documentElement.classList.remove('i18n-loading');},2500);}}catch(e){}})();</script>
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/i18n.css">
 </head><body class="login-body" data-layout="login">
 <main class="login">
   <h1>Holder Sfera</h1>
@@ -51,6 +53,8 @@ DENIED_PAGE = """<!doctype html><html lang="ru"><head><meta charset="utf-8">
   на его странице «Устройства».</p>
   <a class="button" href="/" data-no-spa>Вернуться на главную</a>
 </main>
+<script src="/static/i18n-en.js" defer></script>
+<script src="/static/i18n.js" defer></script>
 </body></html>"""
 
 

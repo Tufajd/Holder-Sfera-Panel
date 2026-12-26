@@ -418,6 +418,7 @@ FORBIDDEN_PAGE = """<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="color-scheme" content="dark light"><meta name="robots" content="noindex">
 <title>403 · Holder Sfera</title>
 <script>(function(){try{var d=document.documentElement,t=localStorage.getItem('holder.theme');if(t&&t!=='system'){d.setAttribute('data-theme',t);if(t==='seed'){var v=JSON.parse(localStorage.getItem('holder.palette')||'{}');for(var k in v){d.style.setProperty(k,v[k]);}}}}catch(e){}})();</script>
+<script>(function(){try{var l=localStorage.getItem('holder.lang');if(l!=='en'&&l!=='ru'){var m=document.cookie.match(/(?:^|;\\s*)holder_lang=(en|ru)(?:;|$)/);l=m?m[1]:'ru';}document.documentElement.lang=l;if(l==='en'){document.documentElement.classList.add('i18n-loading');setTimeout(function(){document.documentElement.classList.remove('i18n-loading');},2500);}}catch(e){}})();</script>
 <style>
 :root{--bg:#000;--panel:#0d0d0e;--raise:#151516;--line:#232325;--text:#fff;--muted:#8b8b90;--accent:#fff;--on:#000;--err:#fb7185;--glass:#0a0a0acc}
 @media(prefers-color-scheme:light){:root{--bg:#fff;--panel:#fff;--raise:#f4f4f5;--line:#e6e8ea;--text:#0b0f14;--muted:#707579;--accent:#3390ec;--on:#fff;--err:#dc2626;--glass:#ffffffcc}}
@@ -438,12 +439,14 @@ p{margin:0 0 10px;color:var(--muted)}
 button{margin-top:10px;min-height:48px;padding:0 24px;border:0;border-radius:14px;background:var(--accent);color:var(--on);font:inherit;font-weight:600;cursor:pointer}
 button:active{transform:scale(.97)}
 small{color:var(--muted)}
-</style></head><body>
+</style><link rel="stylesheet" href="/static/i18n.css"></head><body>
 <div class="pill">Holder Sfera</div>
 <main class="box"><h1>403</h1><h2>Доступ закрыт</h2>
 <p>Администратор отключил внешний доступ к панели.<br>Откройте её с устройства, на котором она запущена, либо дождитесь, пока доступ откроют.</p>
 <button type="button" onclick="location.reload()">Проверить снова</button></main>
 <small>Подключение закрыто, повторные попытки остановлены.</small>
+<script src="/static/i18n-en.js" defer></script>
+<script src="/static/i18n.js" defer></script>
 </body></html>"""
 
 
@@ -453,7 +456,9 @@ NO_RIGHTS_PAGE = """<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="color-scheme" content="dark light"><meta name="robots" content="noindex">
 <title>Нет прав · Holder Sfera</title>
 <script>(function(){try{var d=document.documentElement,t=localStorage.getItem('holder.theme');if(t&&t!=='system'){d.setAttribute('data-theme',t);if(t==='seed'){var v=JSON.parse(localStorage.getItem('holder.palette')||'{}');for(var k in v){d.style.setProperty(k,v[k]);}}}}catch(e){}})();</script>
+<script>(function(){try{var l=localStorage.getItem('holder.lang');if(l!=='en'&&l!=='ru'){var m=document.cookie.match(/(?:^|;\\s*)holder_lang=(en|ru)(?:;|$)/);l=m?m[1]:'ru';}document.documentElement.lang=l;if(l==='en'){document.documentElement.classList.add('i18n-loading');setTimeout(function(){document.documentElement.classList.remove('i18n-loading');},2500);}}catch(e){}})();</script>
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/i18n.css">
 </head><body class="login-body" data-layout="login">
 <main class="login">
   <h1>Holder Sfera</h1>
@@ -461,6 +466,8 @@ NO_RIGHTS_PAGE = """<!doctype html><html lang="ru"><head><meta charset="utf-8">
   <p class="muted">__DETAIL__</p>
   <a class="button" href="/" data-no-spa>Вернуться на главную</a>
 </main>
+<script src="/static/i18n-en.js" defer></script>
+<script src="/static/i18n.js" defer></script>
 </body></html>"""
 
 
@@ -498,6 +505,7 @@ BLOCKED_PAGE = """<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="color-scheme" content="dark light"><meta name="robots" content="noindex">
 <title>Доступ закрыт · Holder Sfera</title>
 <script>(function(){try{var d=document.documentElement,t=localStorage.getItem('holder.theme');if(t&&t!=='system'){d.setAttribute('data-theme',t);if(t==='seed'){var v=JSON.parse(localStorage.getItem('holder.palette')||'{}');for(var k in v){d.style.setProperty(k,v[k]);}}}}catch(e){}})();</script>
+<script>(function(){try{var l=localStorage.getItem('holder.lang');if(l!=='en'&&l!=='ru'){var m=document.cookie.match(/(?:^|;\\s*)holder_lang=(en|ru)(?:;|$)/);l=m?m[1]:'ru';}document.documentElement.lang=l;if(l==='en'){document.documentElement.classList.add('i18n-loading');setTimeout(function(){document.documentElement.classList.remove('i18n-loading');},2500);}}catch(e){}})();</script>
 <style>
 :root{--bg:#000;--panel:#0d0d0e;--raise:#151516;--line:#232325;--text:#fff;--muted:#8b8b90;--accent:#fff;--on:#000;--err:#fb7185;--glass:#0a0a0acc}
 @media(prefers-color-scheme:light){:root{--bg:#fff;--panel:#fff;--raise:#f4f4f5;--line:#e6e8ea;--text:#0b0f14;--muted:#707579;--accent:#3390ec;--on:#fff;--err:#dc2626;--glass:#ffffffcc}}
@@ -514,13 +522,15 @@ p{margin:0 0 10px;color:var(--muted)}
 button{margin-top:10px;min-height:48px;padding:0 24px;border:0;border-radius:14px;background:var(--accent);color:var(--on);font:inherit;font-weight:600;cursor:pointer}
 button:active{transform:scale(.97)}
 small{color:var(--muted)}
-</style></head><body>
+</style><link rel="stylesheet" href="/static/i18n.css"></head><body>
 <div class="pill">Holder Sfera</div>
 <main class="box"><h1>Доступ закрыт</h1><h2>Устройство заблокировано</h2>
 <p>Главный администратор закрыл этому устройству доступ к панели.</p>
 <p>Разблокировать его можно в разделе «Устройства».</p>
 <button type="button" onclick="location.reload()">Проверить снова</button></main>
 <small>Автоматических попыток нет. Страница обновится только по кнопке.</small>
+<script src="/static/i18n-en.js" defer></script>
+<script src="/static/i18n.js" defer></script>
 </body></html>"""
 
 
